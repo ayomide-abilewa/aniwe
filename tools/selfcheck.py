@@ -3,13 +3,19 @@
 Verifies module wiring, prompt assembly, and the anti-repeat rotation without
 touching the network, a webcam, or a Whisper download.
 
-    .venv\\Scripts\\python.exe selfcheck.py
+    .venv\\Scripts\\python.exe tools\\selfcheck.py
 """
 
 import collections
 import os
 import pathlib
 import sys
+
+# This lives in tools/, so the project root has to go on the path before any
+# `from aniwe import ...` below, and every file it reads is resolved from the
+# root rather than the working directory.
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 
 FAILURES: list[str] = []
 
@@ -25,12 +31,12 @@ print("1. Syntax")
 print("=" * 62)
 import ast
 
-for path in sorted(list(pathlib.Path("aniwe").glob("*.py")) + [pathlib.Path("app.py")]):
+for path in sorted(list((ROOT / "aniwe").glob("*.py")) + [ROOT / "app.py"]):
     try:
         ast.parse(path.read_text(encoding="utf-8"))
-        check(str(path), True)
+        check(str(path.relative_to(ROOT)), True)
     except SyntaxError as exc:
-        check(str(path), False, str(exc))
+        check(str(path.relative_to(ROOT)), False, str(exc))
 
 print()
 print("=" * 62)
@@ -250,7 +256,7 @@ check("fenced JSON recovered", vision._parse_json('```json\n{"a": 1}\n```')["a"]
 
 # A module that is imported but never called is the most invisible bug there is:
 # everything passes, and the booth is simply silent. Check the wiring, not the import.
-_app_source = pathlib.Path("app.py").read_text(encoding="utf-8")
+_app_source = (ROOT / "app.py").read_text(encoding="utf-8")
 check("rank sound is actually played", "sfx.play_rank(" in _app_source)
 check("shutter sound is actually played", "sfx.play_shutter(" in _app_source)
 check("rank sound fires once per visitor", "rating_sfx" in _app_source)
@@ -258,7 +264,7 @@ check("on-screen text has audio tags stripped", "tts.strip_tags(text)" in _app_s
 check("browser voice is per-persona", "persona.speech_rate" in _app_source)
 check("the answering model is shown to the operator", '_model' in _app_source)
 check("recognition is not sampled at high temperature", '"temperature": 0.6' in
-      pathlib.Path("aniwe/vision.py").read_text(encoding="utf-8"))
+      (ROOT / "aniwe" / "vision.py").read_text(encoding="utf-8"))
 check("strongest recogniser is tried first", vision.VISION_MODELS[0].endswith("72b-instruct"),
       vision.VISION_MODELS[0])
 

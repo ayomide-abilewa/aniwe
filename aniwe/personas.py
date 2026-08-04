@@ -45,7 +45,7 @@ class Persona:
     thinking_lines: tuple[str, ...] = ()
     # ElevenLabs voice. Blank falls back to ELEVENLABS_VOICE_ID.
     # Ten hosts on one voice is ten hosts that sound like one person.
-    # `python check_voices.py` lists what your account can actually use.
+    # `python tools/check_voices.py` lists what your account can actually use.
     voice_id: str = ""
     # Inline tags for expressive TTS models (v3 and up) - the laughs and sighs you
     # can't get out of a flat read. Stripped on models that would say them out loud.

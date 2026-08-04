@@ -42,10 +42,10 @@ OpenRouter retired most of its free vision tier, so the default model chain is p
 but only just. One analysis is ~1.5k prompt tokens and ~500 back, well under a cent.
 
 ```powershell
-python check_models.py    # shows credit left, and how many analyses that buys
+python tools/check_models.py    # shows credit left, and how many analyses that buys
 ```
 
-To spend as little as possible, pin the cheapest slug that `check_models.py` lists:
+To spend as little as possible, pin the cheapest slug that `tools/check_models.py` lists:
 
 ```
 OPENROUTER_MODEL=google/gemma-3-27b-it
@@ -96,7 +96,7 @@ human. Set `TTS_PROVIDER=elevenlabs` in `.env` and restart. This one line is the
 biggest jump in how real the booth sounds.
 
 Each of the ten hosts has its **own** ElevenLabs voice, so two visits sound like two
-different people rather than one voice doing accents. Run `python check_voices.py` to
+different people rather than one voice doing accents. Run `python tools/check_voices.py` to
 see which of those voice IDs your account can actually reach; any it cannot reach falls
 back to the house voice automatically, once, and is then remembered. The browser tier
 also varies per host via `speech_rate` and `speech_pitch` — even the robot should not be
@@ -162,10 +162,10 @@ against whatever the visitor tells it.
 - **`Analysis failed: No OpenRouter vision model accepted the request`** — read the
   per-model reasons printed underneath; they come straight from OpenRouter. The usual
   cause is a retired `:free` slug ("This model is unavailable for free… use this slug
-  instead"), which the app now follows automatically. Run `python check_models.py` for
+  instead"), which the app now follows automatically. Run `python tools/check_models.py` for
   current availability and prices.
 - **`OpenRouter has no credit for this key`** — the vision defaults are cheap paid
-  models because OpenRouter retired most free vision slugs. Run `python check_models.py`
+  models because OpenRouter retired most free vision slugs. Run `python tools/check_models.py`
   to see the balance, pin a cheaper or free slug with `OPENROUTER_MODEL`, or run offline
   with Ollama.
 - **Edited a file under `aniwe/` and nothing changed?** Restart Streamlit. It reruns
@@ -176,12 +176,20 @@ against whatever the visitor tells it.
 
 ## Layout
 
+```
+app.py              entry point — streamlit run app.py
+requirements.txt
+.env.example        copy to .env and fill in
+aniwe/              the package: everything the booth needs to run
+tools/              diagnostics, not needed at the booth
+```
+
 | File | Role |
 |---|---|
 | `app.py` | Streamlit UI and stage machine |
-| `check_models.py` | Lists the vision models your OpenRouter key can currently use |
-| `selfcheck.py` | Offline wiring test — no network, webcam, or model download |
-| `check_voices.py` | Lists the ElevenLabs voices your key can reach, per host |
+| `tools/check_models.py` | Lists the vision models your OpenRouter key can currently use |
+| `tools/selfcheck.py` | Offline wiring test — no network, webcam, or model download |
+| `tools/check_voices.py` | Lists the ElevenLabs voices your key can reach, per host |
 | `aniwe/personas.py` | The cast — dataclass + roster |
 | `aniwe/prompt.py` | Builds system prompts; holds safety rules and the rubric |
 | `aniwe/session.py` | Persona draw, anti-repeat rotation, mood/quirk |
@@ -191,6 +199,7 @@ against whatever the visitor tells it.
 | `aniwe/sfx.py` | Web Audio shutter, drumroll, fanfare, applause — no asset files |
 | `aniwe/backends.py` | Connectivity probing and cloud-failure cooldown |
 | `aniwe/lines.py` | Persona-flavoured connective dialogue |
+| `aniwe/secrets.py` | Loads keys from `API/` or the environment, never from source |
 
 ## Next milestone
 

@@ -6,14 +6,18 @@ plans, though, and a voice your account cannot reach silently falls back to the
 house voice — which is exactly the "everyone sounds the same" problem we were
 fixing. This tells you before the convention rather than during it.
 
-    .venv\\Scripts\\python.exe check_voices.py
+    .venv\\Scripts\\python.exe tools\\check_voices.py
 """
 
 import os
+import pathlib
 import sys
 
 import requests
 from dotenv import load_dotenv
+
+# Run from tools/, so put the project root on the path before importing aniwe.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from aniwe import tts
 from aniwe.personas import ROSTER

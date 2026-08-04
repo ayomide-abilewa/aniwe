@@ -3,7 +3,7 @@
 Free model slugs are renamed and retired without notice, so a name that worked
 last month can 404 today. Run this when analysis starts failing:
 
-    .venv\\Scripts\\python.exe check_models.py
+    .venv\\Scripts\\python.exe tools\\check_models.py
 
 Then pin a working one in .env:
 
@@ -11,10 +11,14 @@ Then pin a working one in .env:
 """
 
 import os
+import pathlib
 import sys
 
 import requests
 from dotenv import load_dotenv
+
+# Run from tools/, so put the project root on the path before importing aniwe.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from aniwe.secrets import load_local_secrets
 from aniwe.vision import VISION_MODELS

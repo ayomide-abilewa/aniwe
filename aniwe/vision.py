@@ -224,7 +224,7 @@ def _openrouter(payload: dict[str, Any], timeout: int) -> str:
 
     backends.note_cloud_failure()
     raise RuntimeError(
-        "No OpenRouter vision model accepted the request. Run check_models.py to see "
+        "No OpenRouter vision model accepted the request. Run tools/check_models.py to see "
         "what this key can currently use.\n  " + "\n  ".join(attempts)
     )
 
