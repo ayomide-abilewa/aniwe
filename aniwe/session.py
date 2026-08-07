@@ -8,10 +8,11 @@ those two are standing next to each other in the queue.
 So we keep the recent picks on disk and exclude them from the next draw.
 """
 
+import contextlib
 import json
 import os
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .personas import ROSTER, Persona, get
@@ -31,6 +32,11 @@ class SessionCast:
     seed: int
     greeting: str
     kaomoji: str
+    # Every later random choice in a session — catchphrases, expressions, vocal tags —
+    # draws from here rather than the global `random`. Otherwise "reproduce a session
+    # from its seed" only reproduces the persona, and the dialogue still differs every
+    # run, which is the half that makes a bug report hard to act on.
+    rng: random.Random = field(default_factory=random.Random)
 
     @property
     def label(self) -> str:
@@ -48,16 +54,27 @@ def _read_recent() -> list[str]:
 
 
 def _write_recent(recent: list[str]) -> None:
+    """Replace the state file atomically.
+
+    A booth laptop gets closed, unplugged, and force-quit between visitors. A plain
+    write truncates first, so a crash in that window leaves an empty or half-written
+    file and the rotation silently resets — which shows up as the repeat we added
+    this file to prevent.
+    """
+    payload = json.dumps({"recent_personas": recent[-COOLDOWN:]}, indent=2)
+    temp_path = STATE_PATH.with_suffix(".json.tmp")
     try:
-        STATE_PATH.write_text(
-            json.dumps({"recent_personas": recent[-COOLDOWN:]}, indent=2),
-            encoding="utf-8",
-        )
+        temp_path.write_text(payload, encoding="utf-8")
+        os.replace(temp_path, STATE_PATH)
     except OSError:
-        pass
+        # A read-only stick or a locked file costs us the rotation, not the booth.
+        with contextlib.suppress(OSError):
+            temp_path.unlink(missing_ok=True)
 
 
-def _pick_persona(rng: random.Random, forced_id: str | None) -> Persona:
+def _pick_persona(
+    rng: random.Random, forced_id: str | None, remember: bool = True
+) -> Persona:
     if forced_id:
         try:
             return get(forced_id)
@@ -69,17 +86,32 @@ def _pick_persona(rng: random.Random, forced_id: str | None) -> Persona:
     eligible = [p for p in ROSTER if p.id not in recent[-COOLDOWN:]]
     # With COOLDOWN < len(ROSTER) this cannot empty, but never trust that at a live event.
     chosen = rng.choice(eligible or list(ROSTER))
-    _write_recent(recent + [chosen.id])
+    if remember:
+        _write_recent(recent + [chosen.id])
     return chosen
 
 
-def new_session(forced_id: str | None = None, seed: int | None = None) -> SessionCast:
-    """Draw a fresh character. Pass `seed` to reproduce a session while debugging."""
+def new_session(
+    forced_id: str | None = None,
+    seed: int | None = None,
+    remember: bool | None = None,
+) -> SessionCast:
+    """Draw a fresh character. Pass `seed` to reproduce a session while debugging.
+
+    `remember` controls whether the draw is written to the anti-repeat history, and
+    defaults to "only when this is a real draw". Replaying a seed to reproduce a bug
+    must not rewrite the rotation — otherwise investigating one session changes which
+    host the next visitor in the queue gets.
+    """
+    if remember is None:
+        remember = seed is None
     if seed is None:
         seed = random.randrange(2**31)
     rng = random.Random(seed)
 
-    persona = _pick_persona(rng, forced_id or os.getenv("ANIWE_FORCE_PERSONA") or None)
+    persona = _pick_persona(
+        rng, forced_id or os.getenv("ANIWE_FORCE_PERSONA") or None, remember=remember
+    )
     return SessionCast(
         persona=persona,
         mood=rng.choice(MOODS),
@@ -87,4 +119,5 @@ def new_session(forced_id: str | None = None, seed: int | None = None) -> Sessio
         seed=seed,
         greeting=rng.choice(persona.greeting_pool),
         kaomoji=rng.choice(persona.kaomoji),
+        rng=rng,
     )

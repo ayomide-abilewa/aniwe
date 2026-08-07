@@ -102,25 +102,39 @@ print("3. Prompt assembly")
 print("=" * 62)
 persona = ROSTER[0]
 sys_prompt = prompt.system_prompt(persona, prompt.MOODS[0], prompt.QUIRKS[0])
+# The prompts are hand-wrapped prose, so a phrase can straddle a newline. Flatten
+# before matching, or re-flowing a paragraph fails checks unrelated to the change.
+sys_flat = " ".join(sys_prompt.split())
 check("persona name in prompt", persona.name in sys_prompt)
 check("catchphrase in prompt", persona.catchphrases[0] in sys_prompt)
 check("mood in prompt", prompt.MOODS[0] in sys_prompt)
 check("quirk in prompt", prompt.QUIRKS[0] in sys_prompt)
-check("safety rule retained", "Judge the costume, not the person" in sys_prompt)
-check("score-consistency rule present", "must arrive at the same numbers" in sys_prompt)
-check("length limits instructed", "12 words MAXIMUM" in sys_prompt)
-check("fun is instructed", "BE FUN" in sys_prompt)
-check("catchphrases kept out of the reason fields", "Do NOT put your catchphrases" in sys_prompt)
+check("safety rule retained", "Judge the costume, not the person" in sys_flat)
+check("score-consistency rule present", "must arrive at the same numbers" in sys_flat)
+check("length limits instructed", "12 words MAXIMUM" in sys_flat)
+check("fun is instructed", "BE FUN" in sys_flat)
+check("catchphrases kept out of the reason fields", "Do NOT put your catchphrases" in sys_flat)
 
 # Naming the character is the moment the visitor came for. Without an explicit
 # instruction the model treats character_guess as a throwaway field and hedges.
-check("character identification is instructed", "IDENTIFYING THE CHARACTER" in sys_prompt)
-check("guess format is specified", "Character Name (Series)" in sys_prompt)
-check("vague guesses are forbidden", "COMMIT TO YOUR BEST GUESS" in sys_prompt)
+check("character identification is instructed", "IDENTIFYING THE CHARACTER" in sys_flat)
+check("guess format is specified", "Character Name (Series)" in sys_flat)
+check("vague guesses are forbidden", "COMMIT TO YOUR BEST GUESS" in sys_flat)
 check("uncertainty is routed to speech, not the name field",
-      "Uncertainty belongs in your voice" in sys_prompt)
+      "Uncertainty belongs in your voice" in sys_flat)
 check("safety rule against inventing characters survives",
-      "Do not invent a character that does not exist" in sys_prompt)
+      "Do not invent a character that does not exist" in sys_flat)
+
+# Every photo taken at a convention has someone else's series in the frame. A Gojo
+# standee behind a Junko cosplayer was enough to swing the guess to Jujutsu Kaisen.
+check("background is ruled out as evidence", "LOOK AT THE PERSON, NOT THE ROOM" in sys_flat)
+check("named hedges are forbidden by name", "Original Design" in sys_flat)
+check("the app owns the arithmetic", "NEVER STATE A TOTAL SCORE OUT LOUD" in sys_flat)
+check("a failed guess does not cost the costume points",
+      "do NOT collapse character_accuracy" in sys_flat)
+check("anyone can cosplay anyone", "Anyone can cosplay anyone." in sys_flat)
+check("the visitor's own body stays off limits",
+      "never remark on the visitor's own body or skin" in sys_flat)
 
 conv = prompt.converse_prompt(persona, prompt.MOODS[1], prompt.QUIRKS[1], "Zoro", 82)
 check("converse prompt carries score", "82/100" in conv)
@@ -141,8 +155,10 @@ try:
     draws = [session.new_session() for _ in range(24)]
     ids = [d.persona.id for d in draws]
 
+    # strict=False is deliberate: ids[1:] is one shorter, which is what pairs each
+    # draw with the one after it. The last element having no partner is the point.
     repeats = [
-        (a, b) for a, b in zip(ids, ids[1:]) if a == b
+        (a, b) for a, b in zip(ids, ids[1:], strict=False) if a == b
     ]
     check("no back-to-back repeat", not repeats, str(repeats))
 
@@ -265,8 +281,13 @@ check("browser voice is per-persona", "persona.speech_rate" in _app_source)
 check("the answering model is shown to the operator", '_model' in _app_source)
 check("recognition is not sampled at high temperature", '"temperature": 0.6' in
       (ROOT / "aniwe" / "vision.py").read_text(encoding="utf-8"))
-check("strongest recogniser is tried first", vision.VISION_MODELS[0].endswith("72b-instruct"),
-      vision.VISION_MODELS[0])
+# Measured with tools/test_image.py against test images/, not assumed. The model that
+# used to lead here missed Yoruichi's stealth outfit and read a Junko cosplay as
+# Jujutsu Kaisen because of a standee behind her.
+check("strongest recogniser is tried first",
+      vision.VISION_MODELS[0] == "google/gemini-2.5-flash", vision.VISION_MODELS[0])
+check("a hedge is caught before it reaches the visitor",
+      vision.is_vague_guess("Original Design") and not vision.is_vague_guess("Yoruichi (Bleach)"))
 
 # A prompt asking for short text is a request, not a guarantee. These caps are what
 # actually keeps the spoken verdict short when the model ignores the word limits.

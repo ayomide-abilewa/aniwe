@@ -56,17 +56,20 @@ def strip_tags(text: str) -> str:
     return _AUDIO_TAG.sub("", text).strip()
 
 
-def apply_tags(text: str, persona: Persona) -> str:
+def apply_tags(text: str, persona: Persona, rng: random.Random | None = None) -> str:
     """Prefix one of this host's vocal tags.
 
     A completely flat read is the biggest giveaway that a voice is synthetic. On
     v3 this is where the laugh comes from; everywhere else the tags get removed
     rather than spoken.
+
+    Pass the session's generator as `rng` to keep a seeded session reproducible.
     """
     text = strip_tags(text)
     if not supports_tags() or not persona.vocal_tags or not text:
         return text
-    return f"{random.choice(persona.vocal_tags)} {text}"
+    chooser = rng or random
+    return f"{chooser.choice(persona.vocal_tags)} {text}"
 
 
 def voice_for(persona: Persona) -> str:
@@ -94,10 +97,10 @@ def _request(text: str, voice_id: str, settings: dict) -> bytes:
     return response.content
 
 
-def _elevenlabs(text: str, persona: Persona) -> bytes:
+def _elevenlabs(text: str, persona: Persona, rng: random.Random | None = None) -> bytes:
     # Per-persona delivery tweaks: Mochi drawls, Rin-Rin detonates.
     settings = {**BASE_VOICE_SETTINGS, **persona.tts_hint}
-    spoken = apply_tags(text, persona)
+    spoken = apply_tags(text, persona, rng)
     voice_id = voice_for(persona)
     try:
         return _request(spoken, voice_id, settings)
@@ -138,7 +141,9 @@ def _piper(text: str) -> bytes:
     return buffer.getvalue()
 
 
-def speak(text: str, persona: Persona) -> tuple[bytes | None, str, str | None]:
+def speak(
+    text: str, persona: Persona, rng: random.Random | None = None
+) -> tuple[bytes | None, str, str | None]:
     """Returns (audio_bytes, provider, warning).
 
     audio_bytes None means the caller should fall back to browser speech.
@@ -147,7 +152,7 @@ def speak(text: str, persona: Persona) -> tuple[bytes | None, str, str | None]:
 
     if provider == "elevenlabs":
         try:
-            return _elevenlabs(text, persona), "elevenlabs", None
+            return _elevenlabs(text, persona, rng), "elevenlabs", None
         except Exception:
             # Free plans block API access to library voices, and convention wifi
             # drops. Either way, keep talking.

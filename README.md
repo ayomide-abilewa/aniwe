@@ -61,15 +61,49 @@ Python 3.11 or 3.12 recommended.
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.lock.txt
 # Either put keys in .env, or use these local files (already git-ignored):
 #   API/openrouter.txt
 #   API/elevenlab.txt
 streamlit run app.py
 ```
 
+Install from `requirements.lock.txt` — exact versions, known to run the booth. Use
+`requirements.txt` (version ranges) only when you deliberately want newer packages, and
+re-freeze the lock afterwards. A pre-event `pip install` that quietly pulls a new
+Streamlit is not a discovery you want to make with the doors open.
+
 Copy `.env.example` to `.env` to configure. Everything has a working default except
 `OPENROUTER_API_KEY`.
+
+**If pip hangs or resets on `files.pythonhosted.org`,** that is your ISP blocking PyPI's
+CDN, not a broken project — `pypi.org` resolves while the file host is reset. Install
+through a mirror that serves wheels itself:
+
+```powershell
+python -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.lock.txt
+```
+
+This is another reason to keep the lockfile current: the machine that already has the
+packages is the one you want to take to the venue.
+
+## Tests
+
+```powershell
+python -m pip install -r requirements-dev.txt
+python -m pytest
+```
+
+214 tests, about 1.5 seconds. Deliberately **offline**: no network, no model downloads,
+no camera, and the anti-repeat state file is redirected to a temp dir so a test run can
+never reshuffle the rotation the booth is relying on. That means the suite is usable on
+the venue laptop, on venue wifi, five minutes before doors.
+
+What it covers is what fails badly in public: `_normalize` repairing a model's
+half-written JSON, `_trim` keeping a spoken line short enough for a queue, the persona
+rotation, the rank boundaries, and the OpenRouter fallback chain with `requests` faked
+out. `tools/selfcheck.py` still exists and is complementary — it is a wiring check across
+real module boundaries, not a unit suite.
 
 ## Voice
 
@@ -171,16 +205,24 @@ against whatever the visitor tells it.
 - **Edited a file under `aniwe/` and nothing changed?** Restart Streamlit. It reruns
   `app.py` on every interaction but keeps imported submodules cached.
 - `ANIWE_FORCE_PERSONA=obi` pins one host instead of drawing at random
-- The sidebar shows the session seed; pass it to `new_session(seed=...)` to reproduce
+- The sidebar shows the session seed; `new_session(seed=...)` reproduces that session
+  in full — persona, mood, quirk, greeting, and the catchphrases and expressions the
+  host picks along the way, since every draw runs through the session's own generator.
+  Replaying a seed deliberately does **not** write to the anti-repeat history, so
+  investigating one visitor cannot change which host the next visitor gets.
 - Delete `.aniwe_state.json` to clear the anti-repeat history
 
 ## Layout
 
 ```
 app.py              entry point — streamlit run app.py
-requirements.txt
+requirements.txt        version ranges, for a deliberate upgrade
+requirements.lock.txt   exact pins — install from this at the booth
+requirements-dev.txt    pytest and ruff; not needed to run the booth
+pyproject.toml      pytest and ruff config
 .env.example        copy to .env and fill in
 aniwe/              the package: everything the booth needs to run
+tests/              offline unit tests — no network, no models, no camera
 tools/              diagnostics, not needed at the booth
 ```
 

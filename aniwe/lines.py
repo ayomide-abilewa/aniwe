@@ -4,22 +4,22 @@ The model writes the interesting lines since it's the one that saw the photo.
 This module just covers the mechanical beats around it (confirming a guess,
 wrapping up) that used to be five hardcoded dicts in app.py.
 
-Everything pulls from the persona's own vocabulary, so Obi never says "naruhodo".
+Everything pulls from the persona's own vocabulary, so Obi never says "naruhodo",
+and every draw goes through the session's own generator so a seed reproduces the
+dialogue as well as the host.
 """
-
-import random
 
 from .session import SessionCast
 
 
 def _line(cast: SessionCast) -> str:
     """A catchphrase, re-rolled each call so one session doesn't repeat itself."""
-    return random.choice(cast.persona.catchphrases)
+    return cast.rng.choice(cast.persona.catchphrases)
 
 
 def _expression(cast: SessionCast) -> str:
     """An expression this particular character actually uses."""
-    return random.choice(cast.persona.japanese_palette).capitalize()
+    return cast.rng.choice(cast.persona.japanese_palette).capitalize()
 
 
 def _label(category: str) -> str:
@@ -33,7 +33,7 @@ def thinking(cast: SessionCast, about: str = "") -> str:
     character instead of a grey spinner.
     """
     pool = cast.persona.thinking_lines or cast.persona.catchphrases
-    line = random.choice(pool)
+    line = cast.rng.choice(pool)
     return f"{line}   ({about})" if about else line
 
 
@@ -54,6 +54,18 @@ def rank(overall: int) -> tuple[str, str]:
         if overall >= floor:
             return letter, tag
     return "D", "ROOKIE"
+
+
+def overall_score(ratings: dict[str, int]) -> int:
+    """Seven category scores out of 10 -> one score out of 100.
+
+    Returns 0 for an empty mapping rather than dividing by zero. `_normalize` should
+    make that impossible, but this runs on the single most important screen of the
+    session and a crash here is a visitor left standing at the booth.
+    """
+    if not ratings:
+        return 0
+    return round(sum(ratings.values()) / len(ratings) * 10)
 
 
 def reveal(cast: SessionCast, guess: str, score: int, spoken: str) -> str:

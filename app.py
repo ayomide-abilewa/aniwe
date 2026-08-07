@@ -1,3 +1,4 @@
+import hashlib
 import json
 
 import streamlit as st
@@ -35,7 +36,7 @@ def say(text: str) -> None:
     cast = st.session_state.cast
     # Audio tags are directions for the voice engine, not dialogue. Keep them off screen.
     st.session_state.messages.append((cast.persona.name, tts.strip_tags(text)))
-    audio, provider, warning = tts.speak(text, cast.persona)
+    audio, provider, warning = tts.speak(text, cast.persona, cast.rng)
     if audio is not None:
         st.session_state.audio = audio
         # Piper renders WAV; ElevenLabs returns MP3.
@@ -47,7 +48,8 @@ def say(text: str) -> None:
 
 
 def overall_score(ratings: dict[str, int]) -> int:
-    return round(sum(ratings.values()) / len(ratings) * 10)
+    # Lives in aniwe.lines so it can be unit-tested without importing this page.
+    return lines.overall_score(ratings)
 
 
 def play_browser_speech(text: str, persona) -> None:
@@ -97,7 +99,10 @@ def listen(key: str) -> str:
         return st.session_state.get(store, "")
 
     audio_bytes = recording.getvalue()
-    fingerprint = str(len(audio_bytes))
+    # Hash, not length. Two takes of the same byte count are common with a fixed-rate
+    # recorder, and a length-keyed cache silently replays the previous transcript —
+    # the visitor's second answer disappears and the host replies to their first.
+    fingerprint = hashlib.sha1(audio_bytes).hexdigest()
     if st.session_state.get(fingerprint_key) != fingerprint:
         with st.spinner(f"Listening… (Whisper {stt.model_size()})"):
             try:
@@ -267,9 +272,7 @@ with interaction:
         st.markdown(f"**Current guess:** {guess}")
         # A guess with no name in it is a miss, not a guess. Default the radio to
         # "correct it" so nobody gets asked to confirm a non-answer.
-        vague = "character_guess" in result.get("_repaired", []) or not any(
-            ch.isupper() for ch in guess
-        )
+        vague = "character_guess" in result.get("_repaired", []) or vision.is_vague_guess(guess)
         if vague:
             st.info(f"{cast.persona.name} couldn't place this one - tell them who it is.")
         correct = st.radio(
