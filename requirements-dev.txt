@@ -1,0 +1,5 @@
+# Dev-only. Not needed to run the booth — do not install these on the event laptop.
+-r requirements.txt
+
+pytest>=8.0,<9
+ruff>=0.6,<1
