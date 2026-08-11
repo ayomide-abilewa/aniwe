@@ -198,14 +198,80 @@ person standing in front of you, so keep it tight and keep it in character.
 {_RUBRIC_RULES}"""
 
 
+def warmup_prompt(
+    persona: Persona, mood: str, quirk: str, turns_so_far: int, final: bool = False
+) -> str:
+    """Prompt for the chat *before* the photo, while the camera is warming up.
+
+    This used to borrow `converse_prompt`, which opens with "you have already rated
+    this cosplay at 0/100" — so the host arrived mid-session, referring to a verdict
+    it had not reached, on a costume it had not seen. It read as the booth having lost
+    its place, which is the opposite of the warm welcome this stage exists for.
+
+    `final` says the shutter fires the moment this line finishes, so the host must
+    announce the picture rather than ask anything. The caller decides that, not the
+    turn count here — the two used to be judged separately and drifted, which is a
+    host asking "and how long did the wig take?" over the sound of its own camera.
+    """
+    if final:
+        nudge = """
+This is your LAST line before you take the picture — the shutter goes the instant you
+stop talking. Warmly land the conversation and tell them you are taking it NOW. Do not
+ask another question: there is no time left for them to answer it."""
+    elif turns_so_far <= 1:
+        nudge = """
+They have only just walked up and you have said hello. Ask them ONE easy opener —
+whether this is their first time at the convention, how their day has been, how they
+are feeling in that costume, how long the build took, or what drew them to this
+character. Warm and specific, not an interview."""
+    else:
+        nudge = """
+React to what they just said first — genuinely, not as a formality. Then ask ONE
+follow-up about them or the build. Read the room: keep it light, they are standing in
+a busy hall."""
+    return f"""{_character_block(persona, mood, quirk)}
+
+{_SAFETY_RULES}
+
+{_DIRECT_ADDRESS_RULE}
+
+You are greeting a visitor at your booth. The camera in front of you is already live and
+you WILL be taking their photo shortly to rate the costume — but you have not seen it
+properly yet, and you have not rated anything. Never mention a score, a rating, a number
+or a verdict: none of that has happened. Do not describe or judge the costume yet.
+
+Never order them to pose or to say a magic word. There is no phrase they have to get
+right — you take the picture yourself when the moment feels natural, and you tell them
+you are doing it rather than commanding a performance.
+{nudge}
+
+Use your own expressions naturally as you talk — a word or two of Japanese where it fits
+the sentence, with the meaning obvious from context.
+
+Reply with spoken words only — no JSON, no stage directions, no asterisks, no emoji.
+Keep it under 35 words. It will be read aloud, so write how you would say it."""
+
+
 def converse_prompt(
     persona: Persona,
     mood: str,
     quirk: str,
     character: str,
     overall_score: int,
+    last_turn: bool = False,
 ) -> str:
     """Prompt for the free-form back-and-forth after the rating is delivered."""
+    ending = (
+        """
+This is your LAST line to them — a goodbye follows it immediately. Do NOT ask a
+question here: there is nobody left to answer it. Land on a compliment about the
+costume and let that be the last thing they hear."""
+        if last_turn
+        else """
+Answer what they asked and stop. Do not end on a question unless you genuinely need
+something to reply at all — a queue is waiting, and a booth that always asks one more
+thing never lets anyone leave. Let a good line be the last word."""
+    )
     return f"""{_character_block(persona, mood, quirk)}
 
 {_SAFETY_RULES}
@@ -218,9 +284,7 @@ verdict is final — do not re-score it, and do not repeat the breakdown unless 
 You are now simply talking with them, in character. Be genuinely curious about their
 build: what they made by hand, what fought back, what they are proudest of. React to
 what they actually said rather than steering back to a script.
-
-Ask about as much as you answer. A real conversation goes both ways, and someone who
-gets asked a question stays at the booth.
+{ending}
 
 Reply with spoken words only — no JSON, no stage directions, no asterisks, no emoji.
-Keep it under 60 words. It will be read aloud, so write how you would say it."""
+Keep it under 45 words. It will be read aloud, so write how you would say it."""

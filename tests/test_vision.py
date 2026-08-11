@@ -6,10 +6,13 @@ watching the booth throw a traceback, so it gets the most coverage.
 
 import pytest
 
-from aniwe.personas import RATING_CATEGORIES
+from aniwe import vision
+from aniwe.personas import RATING_CATEGORIES, ROSTER
+from aniwe.prompt import MOODS, QUIRKS
 from aniwe.vision import (
     _MAX_WORDS,
     RESULT_SCHEMA,
+    _drop_trailing_question,
     _model_candidates,
     _normalize,
     _parse_json,
@@ -304,3 +307,115 @@ def test_schema_and_roster_agree_on_the_rating_categories():
     assert set(RESULT_SCHEMA["properties"]["rating_reasons"]["properties"]) == set(
         RATING_CATEGORIES
     )
+
+
+# --- the host's last line ---------------------------------------------------
+#
+# On the final exchange the sign-off plays immediately after the reply, so a closing
+# question is one the visitor never gets to answer. The prompt asks for this and
+# mostly complies; these cover the times it doesn't.
+
+
+def test_a_closing_question_is_dropped():
+    reply = "That wig is beautiful work. Did you style it yourself?"
+    assert _drop_trailing_question(reply) == "That wig is beautiful work."
+
+
+def test_a_reply_without_a_question_is_untouched():
+    reply = "The boots are the best part. Genuinely."
+    assert _drop_trailing_question(reply) == reply
+
+
+def test_a_question_in_the_middle_survives():
+    # Only the closing question strands the visitor. A rhetorical one mid-line is
+    # part of how several of the hosts actually talk.
+    reply = "You made that yourself? Incredible. The seams are clean."
+    assert _drop_trailing_question(reply) == reply
+
+
+def test_an_interior_question_survives_even_when_the_line_ends_on_one():
+    # Obi and Rin-Rin think out loud in rhetorical questions. Stripping every one of
+    # them leaves a line with the energy cut out of its middle.
+    reply = "Chai! You see am? Correct work! Na who style am?"
+    assert _drop_trailing_question(reply) == "Chai! You see am? Correct work!"
+
+
+def test_an_all_question_reply_is_kept_rather_than_emptied():
+    # Better an awkward question than the host saying nothing at all.
+    reply = "Did you make it? Really?"
+    assert _drop_trailing_question(reply) == reply
+
+
+def test_multiple_trailing_questions_all_go():
+    reply = "Superb craft. Was it hard? Did it take long?"
+    assert _drop_trailing_question(reply) == "Superb craft."
+
+
+def test_whitespace_and_empty_are_safe():
+    assert _drop_trailing_question("") == ""
+    assert _drop_trailing_question("   ") == ""
+
+
+# --- warm_up ----------------------------------------------------------------
+#
+# The chat before the photo. No network here: `_post` is replaced so these test the
+# wiring — which prompt is built, how the transcript is mapped, and what happens on
+# the line the shutter follows.
+
+
+@pytest.fixture
+def captured_post(monkeypatch):
+    """Swap the model call for a recorder. Returns the list of payloads sent."""
+    sent = []
+
+    def fake_post(backend, payload, timeout):
+        sent.append(payload)
+        return "Hajimemashite! Is this your first con? "
+
+    monkeypatch.setattr(vision, "_post", fake_post)
+    monkeypatch.setattr(vision.backends, "vision_backend", lambda: "openrouter")
+    return sent
+
+
+def test_warm_up_never_sends_a_score_to_the_model(captured_post):
+    # This path used to borrow the post-rating prompt, which announces a verdict of
+    # 0/100 on a costume the host has not seen.
+    vision.warm_up([], ROSTER[0], MOODS[0], QUIRKS[0], turns_so_far=0)
+    system = captured_post[0]["messages"][0]["content"]
+    assert captured_post[0]["messages"][0]["role"] == "system"
+    assert "0/100" not in system
+    assert "you have not rated anything" in " ".join(system.split())
+
+
+def test_warm_up_maps_the_transcript_to_roles(captured_post):
+    persona = ROSTER[0]
+    history = [(persona.name, "Welcome in!"), ("visitor", "Hey, first time here.")]
+    vision.warm_up(history, persona, MOODS[0], QUIRKS[0], turns_so_far=1)
+    roles = [message["role"] for message in captured_post[0]["messages"]]
+    assert roles == ["system", "assistant", "user"]
+
+
+def test_warm_up_keeps_only_the_recent_transcript(captured_post):
+    # A queue moves; the whole session does not need to ride along on every call.
+    history = [("visitor", f"line {index}") for index in range(30)]
+    vision.warm_up(history, ROSTER[0], MOODS[0], QUIRKS[0], turns_so_far=2)
+    assert len(captured_post[0]["messages"]) == 9   # system + 8
+
+
+def test_the_final_warm_up_line_drops_a_question_the_shutter_would_cut_off(captured_post):
+    # The recorder always answers with a trailing question. On the last line the
+    # picture is taken the moment the host stops talking, so it must not be asking.
+    said = vision.warm_up([], ROSTER[0], MOODS[0], QUIRKS[0], turns_so_far=3, final=True)
+    assert said == "Hajimemashite!"
+
+
+def test_an_ordinary_warm_up_line_may_end_on_a_question(captured_post):
+    # Mid-conversation a question is the whole point — it is what makes this a chat
+    # rather than a kiosk reading out a prompt.
+    said = vision.warm_up([], ROSTER[0], MOODS[0], QUIRKS[0], turns_so_far=1)
+    assert said.endswith("?")
+
+
+def test_exclamations_and_ellipses_are_not_mistaken_for_questions():
+    reply = "Chai! See finishing! That is elite work..."
+    assert _drop_trailing_question(reply) == reply

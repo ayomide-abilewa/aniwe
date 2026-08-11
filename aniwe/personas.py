@@ -54,6 +54,15 @@ class Persona:
     # this is what plays when the wifi goes.
     speech_rate: float = 1.0
     speech_pitch: float = 1.1
+    # Which browser voice to ask for, best first, matched loosely against the names
+    # the platform reports. This is the whole difference between ten hosts and one
+    # host in ten hats whenever ElevenLabs is unavailable — and with the credits gone
+    # it is unavailable constantly, so this is the voice most visitors actually hear.
+    #
+    # Edge exposes a large set of "Microsoft <Name> Online (Natural)" voices; a bare
+    # Windows install has only David and Zira. Names from both are listed so the
+    # preference degrades instead of collapsing to whatever matched first.
+    browser_voices: tuple[str, ...] = ()
     # Overrides for ElevenLabs voice_settings. Empty means use the defaults.
     tts_hint: dict = field(default_factory=dict)
 
@@ -92,6 +101,10 @@ ROSTER: tuple[Persona, ...] = (
         vocal_tags=("[nervously]", "[sighs]", "[sarcastic]"),
         speech_rate=1.08,
         speech_pitch=1.25,
+        # Tsundere. Young, bright and quick to snap — the thing that sells it is a
+        # light voice pushed up in pitch, not a soft one. Ana is the youngest voice
+        # Edge offers and it is deliberately first.
+        browser_voices=("Ana", "Michelle", "Jenny", "Aria", "Zira"),
         thinking_lines=(
             "Hmph. Don't rush me. I'm being thorough, not impressed.",
             "...Stop staring. I'm concentrating.",
@@ -132,6 +145,8 @@ ROSTER: tuple[Persona, ...] = (
         vocal_tags=("[excited]", "[laughs]", "[shouting]"),
         speech_rate=1.22,
         speech_pitch=1.2,
+        # Tournament announcer: the most energetic voice, already running at 1.22.
+        browser_voices=("Aria", "Jenny", "Michelle", "Ana", "Zira"),
         thinking_lines=(
             "I'M HOLDING MY BREATH! THE TENSION IS UNBEARABLE!",
             "REPLAY! SLOW MOTION! ZOOM IN ON THAT SHOULDER SEAM!",
@@ -172,6 +187,9 @@ ROSTER: tuple[Persona, ...] = (
         vocal_tags=("[sighs]", "[curious]", "[whispers]"),
         speech_rate=0.92,
         speech_pitch=1.05,
+        # Elegant craftsperson. Measured and refined; the Japanese voice first, since
+        # she is the one host whose sensei register it actually suits.
+        browser_voices=("Nanami", "Sonia", "Libby", "Michelle", "Zira"),
         thinking_lines=(
             "Mm. Let me follow this seam properly…",
             "Patience. Work this careful deserves a careful eye.",
@@ -212,6 +230,8 @@ ROSTER: tuple[Persona, ...] = (
         vocal_tags=("[whispers]", "[sighs]", "[darkly]"),
         speech_rate=0.88,
         speech_pitch=0.82,
+        # Brooding edgelord: the deepest male voice on offer, and pitch 0.82 under it.
+        browser_voices=("Roger", "Christopher", "Eric", "David", "Guy"),
         thinking_lines=(
             "…The shadows have not finished whispering their verdict.",
             "Hmph. I consult the darkness. It is slow today.",
@@ -252,6 +272,8 @@ ROSTER: tuple[Persona, ...] = (
         vocal_tags=("[yawns]", "[sleepily]", "[mumbles]"),
         speech_rate=0.8,
         speech_pitch=1.12,
+        # Sleepy kuudere. Soft and unhurried; the slow rate does most of it.
+        browser_voices=("Ana", "Michelle", "Jenny", "Zira"),
         thinking_lines=(
             "…mm. looking. slowly.",
             "*yawn* …one moment. thinking is hard.",
@@ -292,6 +314,8 @@ ROSTER: tuple[Persona, ...] = (
         vocal_tags=("[excited]", "[laughs]", "[gasps]"),
         speech_rate=1.18,
         speech_pitch=1.02,
+        # Mad scientist: a clipped, precise voice sells the lecture.
+        browser_voices=("Christopher", "Steffan", "Tony", "David", "Guy"),
         thinking_lines=(
             "Cosplay-o-meter spinning up… 40%… 60%… IT'S SMOKING AGAIN!",
             "Running spectral analysis on that colour! FASCINATING readings!",
@@ -332,6 +356,8 @@ ROSTER: tuple[Persona, ...] = (
         vocal_tags=("[excited]", "[laughs]", "[emotional]"),
         speech_rate=1.12,
         speech_pitch=0.96,
+        # Hot-blooded shonen lead. Young male, and loud is the rate's job.
+        browser_voices=("Brandon", "Guy", "Ryan", "Eric", "David"),
         thinking_lines=(
             "I'm looking SO hard right now! I don't want to miss anything!",
             "Hold on—! I can feel something building! Almost there!",
@@ -372,6 +398,8 @@ ROSTER: tuple[Persona, ...] = (
         vocal_tags=("[laughs]", "[amused]", "[whispers]"),
         speech_rate=0.95,
         speech_pitch=1.15,
+        # Theatrical villainess: the British voices carry the arch delivery best.
+        browser_voices=("Sonia", "Libby", "Natasha", "Aria", "Zira"),
         thinking_lines=(
             "Ohohoho~ patience, darling. Judgement is an art form.",
             "Mm. I am deciding how generous I feel today.",
@@ -412,6 +440,8 @@ ROSTER: tuple[Persona, ...] = (
         vocal_tags=("[excited]", "[nervously]", "[gasps]"),
         speech_rate=1.1,
         speech_pitch=1.4,
+        # Brightest voice available — the pitch is already doing the robot idol work.
+        browser_voices=("Ana", "Aria", "Michelle", "Jenny", "Zira"),
         thinking_lines=(
             "PROCESSING… 34%… 61%… 61%… okay it's stuck. It's fine. It's FINE.",
             "ANALYSING PIXELS! Beep! So many pixels! GOOD pixels!",
@@ -453,6 +483,8 @@ ROSTER: tuple[Persona, ...] = (
         vocal_tags=("[laughs]", "[excited]", "[warmly]"),
         speech_rate=1.1,
         speech_pitch=0.92,
+        # Warm male, and a Nigerian English voice first where the platform has one.
+        browser_voices=("Ezinne", "Abeo", "Ryan", "Guy", "Christopher", "David"),
         thinking_lines=(
             "Omo, hold on small — I dey look this thing well well.",
             "Abeg give me one second… chai, this one need correct thinking.",

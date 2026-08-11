@@ -28,6 +28,51 @@ DEFAULT_VOICE_ID = "21m00Tcm4TlvDq8ikWAM"
 _TAG_CAPABLE_MODELS = frozenset({"eleven_v3"})
 _AUDIO_TAG = re.compile(r"\[[a-zA-Z][a-zA-Z ]{0,20}\]\s*")
 
+# Interjections with no vowel in them get read out letter by letter — browser speech
+# says "h m m" for "hmm", which is the single most robot-sounding thing the booth does.
+# These respellings are for the AUDIO only; the subtitle keeps the original spelling,
+# so "Hmph" still reads as Kaede being unimpressed on screen.
+#
+# Order matters: hmph has to be caught before the bare hmm pattern gets to it.
+_RESPELLINGS: tuple[tuple[re.Pattern, str], ...] = (
+    (re.compile(r"\bh+m+ph\b", re.IGNORECASE), "humph"),
+    (re.compile(r"\bt+ch\b", re.IGNORECASE), "tut"),
+    (re.compile(r"\bh+m+\b", re.IGNORECASE), "hum"),
+    (re.compile(r"\bm+h*m+\b", re.IGNORECASE), "um"),
+    # Pixel stutters when she glitches: "Th-thinking!". Read literally that opens with
+    # the letters T and H. A stutter is a repeat of the word's own opening, which is
+    # what the backreference checks — it leaves real hyphenates like "T-shirt" alone.
+    (re.compile(r"\b([bcdfghjklmnpqrstvwxz]{1,3})-(?=\1)", re.IGNORECASE), ""),
+    # Mochi actually snores mid-sentence. There is no spelling of this that a speech
+    # engine reads as sleep, so the audio takes the pause and the subtitle keeps the
+    # joke. The trailing dash goes with it — "...— ah." reads as a stray beat.
+    (re.compile(r"\bz{2,}\s*[—–-]*", re.IGNORECASE), ""),
+)
+
+
+class QuotaExhausted(RuntimeError):
+    """Key is valid, account is out of credits.
+
+    Worth its own type because it looks like an auth failure (ElevenLabs answers 401)
+    but means the opposite: retrying, changing voice, or changing model all fail the
+    same way. Only a top-up or a different backend fixes it.
+    """
+
+
+def speakable(text: str) -> str:
+    """Text as it should be pronounced, which is not always how it should be written."""
+    stripped = strip_tags(text)
+    spoken = stripped
+    for pattern, replacement in _RESPELLINGS:
+        spoken = pattern.sub(replacement, spoken)
+    if spoken == stripped:
+        # Nothing was respelled — leave the author's spacing alone. The cleanup below
+        # only exists to tidy what a replacement of "" leaves behind.
+        return stripped
+    # Respelling to "" can leave doubled spaces and space-before-punctuation behind.
+    spoken = re.sub(r"\s+([,.;:!?…])", r"\1", spoken)
+    return re.sub(r"\s{2,}", " ", spoken).strip()
+
 BASE_VOICE_SETTINGS = {
     "stability": 0.38,
     "similarity_boost": 0.78,
@@ -41,6 +86,9 @@ _piper_voice = None
 # Voice IDs this account can't touch. We retry once, then remember, so a bad ID
 # costs one visitor a fallback instead of every visitor a round trip.
 _dead_voices: set[str] = set()
+# Set once a synthesis call comes back quota_exceeded, cleared by the next success.
+# Only affects what the diagnostics report — every call still tries.
+_out_of_credits = False
 
 
 def model_id() -> str:
@@ -65,7 +113,7 @@ def apply_tags(text: str, persona: Persona, rng: random.Random | None = None) ->
 
     Pass the session's generator as `rng` to keep a seeded session reproducible.
     """
-    text = strip_tags(text)
+    text = speakable(text)
     if not supports_tags() or not persona.vocal_tags or not text:
         return text
     chooser = rng or random
@@ -93,13 +141,35 @@ def _request(text: str, voice_id: str, settings: dict) -> bytes:
         json={"text": text, "model_id": model_id(), "voice_settings": settings},
         timeout=30,
     )
+    # Out of credits answers 401, the same status as a bad key or an unreachable voice.
+    # Telling them apart matters: the others are worth a retry in the house voice, this
+    # one is not, and the operator needs to be told to top up rather than check the key.
+    if response.status_code == 401 and "quota_exceeded" in response.text:
+        raise QuotaExhausted("ElevenLabs credits exhausted.")
     response.raise_for_status()
     return response.content
 
 
-def _elevenlabs(text: str, persona: Persona, rng: random.Random | None = None) -> bytes:
-    # Per-persona delivery tweaks: Mochi drawls, Rin-Rin detonates.
+_V3_STABILITY = (0.0, 0.5, 1.0)
+
+
+def settings_for(persona: Persona) -> dict:
+    """Per-persona delivery tweaks: Mochi drawls, Rin-Rin detonates.
+
+    v3 only accepts three stability values, so the fine-grained per-host numbers are
+    snapped to the nearest one. Sending 0.38 to v3 is rejected outright, and a rejected
+    request means the whole line falls back to the laptop voice — losing a little
+    per-host nuance is the cheaper end of that trade.
+    """
     settings = {**BASE_VOICE_SETTINGS, **persona.tts_hint}
+    if model_id() in _TAG_CAPABLE_MODELS and "stability" in settings:
+        target = float(settings["stability"])
+        settings["stability"] = min(_V3_STABILITY, key=lambda allowed: abs(allowed - target))
+    return settings
+
+
+def _elevenlabs(text: str, persona: Persona, rng: random.Random | None = None) -> bytes:
+    settings = settings_for(persona)
     spoken = apply_tags(text, persona, rng)
     voice_id = voice_for(persona)
     try:
@@ -137,7 +207,7 @@ def _piper(text: str) -> bytes:
     with wave.open(buffer, "wb") as wav_file:
         # piper renamed this method in 1.3, so accept either.
         writer = getattr(_piper_voice, "synthesize_wav", None) or _piper_voice.synthesize
-        writer(strip_tags(text), wav_file)
+        writer(speakable(text), wav_file)
     return buffer.getvalue()
 
 
@@ -148,20 +218,27 @@ def speak(
 
     audio_bytes None means the caller should fall back to browser speech.
     """
+    global _out_of_credits
     provider = os.getenv("TTS_PROVIDER", "browser").lower()
 
     if provider == "elevenlabs":
         try:
-            return _elevenlabs(text, persona, rng), "elevenlabs", None
-        except Exception:
+            audio = _elevenlabs(text, persona, rng)
+            _out_of_credits = False
+            return audio, "elevenlabs", None
+        except Exception as exc:
             # Free plans block API access to library voices, and convention wifi
             # drops. Either way, keep talking.
+            reason = "ElevenLabs unavailable"
+            if isinstance(exc, QuotaExhausted):
+                reason = "ElevenLabs out of credits"
+                _out_of_credits = True
             if piper_available():
                 try:
-                    return _piper(text), "piper", "ElevenLabs unavailable — using offline voice."
+                    return _piper(text), "piper", f"{reason} — using offline voice."
                 except Exception:
                     pass
-            return None, "browser", "ElevenLabs unavailable — using the laptop voice."
+            return None, "browser", f"{reason} — using the laptop voice."
 
     if provider == "piper":
         if piper_available():
@@ -177,6 +254,10 @@ def speak(
 def status_line() -> str:
     provider = os.getenv("TTS_PROVIDER", "browser").lower()
     if provider == "elevenlabs" and os.getenv("ELEVENLABS_API_KEY", "").strip():
+        # Naming the configured model while every line is actually coming out of the
+        # laptop voice is how you spend an event debugging the wrong thing.
+        if _out_of_credits:
+            return f"Browser voice · {model_id()} out of credits"
         tags = "with audio tags" if supports_tags() else "no audio tags"
         return f"ElevenLabs · {model_id()} ({tags})"
     if provider == "piper" and piper_available():

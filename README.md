@@ -4,6 +4,27 @@ Voice-interactive anime cosplay host for **Aniwe Project Nigeria**. A visitor ta
 the booth, shows their cosplay, and gets a character guess, a scored breakdown, and a
 short in-character conversation.
 
+## The face
+
+The whole site is a face. It blinks, its eyes track you around the booth, and its mouth
+moves in time with what it is actually saying — driven by the waveform the visitor
+hears, with a spelling-derived viseme timeline as the fallback for the paths where the
+browser will not hand over the audio. Each of the ten hosts gets its own face: different
+eye shape, pupil, crest, mouth, palette, and its own resting expression, because a
+persona swap the visitor cannot see is not a persona swap.
+
+Expression follows the dialogue rather than being scripted — the emotion is inferred
+from the line, so a compliment lands differently from a verdict. Every value eases
+frame-rate-independently, so the face behaves the same on a 60Hz laptop and a 120Hz
+tablet.
+
+Interaction is **spoken**. The booth listens continuously against a live-calibrated
+noise floor, decides what a sentence meant from the stage it is in, and replies. There
+are three buttons in the entire experience — Start, Next, Stop — plus the shutter, which
+exists because a browser will not open a camera or a file picker without a genuine user
+gesture. The camera opens itself when it is time; uploading a photo instead is offered
+in the same place, for testing out of costume.
+
 ## What makes it feel different every time
 
 The booth has a **cast of 10 original hosts**, not one host with 10 moods. Each has its
@@ -65,8 +86,22 @@ python -m pip install -r requirements.lock.txt
 # Either put keys in .env, or use these local files (already git-ignored):
 #   API/openrouter.txt
 #   API/elevenlab.txt
-streamlit run app.py
+python serve.py
 ```
+
+Then open **http://localhost:8000** and press Start once. Everything after that is
+spoken — the only click the booth asks for is the shutter, because a browser will not
+open a camera or a file picker without a real user gesture.
+
+`python serve.py --host 0.0.0.0` makes it reachable from a phone on the same wifi, with
+one catch: microphones and cameras need a **secure context**. `localhost` counts as one,
+so the laptop running the booth is fine; another device on the LAN is not, and will
+silently refuse to hand over the mic. For a tablet at the stand, put it behind a TLS
+terminator, or run uvicorn directly with `--ssl-certfile`/`--ssl-keyfile`.
+
+`streamlit run app.py` still works and is kept as a fallback: it is the same engine
+underneath, minus the face, the voice loop, and the live camera. If the front end
+misbehaves ten minutes before a demo, that is the thing to fall back to.
 
 Install from `requirements.lock.txt` — exact versions, known to run the booth. Use
 `requirements.txt` (version ranges) only when you deliberately want newer packages, and
@@ -94,7 +129,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-214 tests, about 1.5 seconds. Deliberately **offline**: no network, no model downloads,
+337 tests, under 2 seconds. Deliberately **offline**: no network, no model downloads,
 no camera, and the anti-repeat state file is redirected to a temp dir so a test run can
 never reshuffle the rotation the booth is relying on. That means the suite is usable on
 the venue laptop, on venue wifi, five minutes before doors.
@@ -215,7 +250,9 @@ against whatever the visitor tells it.
 ## Layout
 
 ```
-app.py              entry point — streamlit run app.py
+serve.py            entry point — python serve.py
+app.py              the older Streamlit UI, kept as a fallback
+web/                the front end: one page, one face
 requirements.txt        version ranges, for a deliberate upgrade
 requirements.lock.txt   exact pins — install from this at the booth
 requirements-dev.txt    pytest and ruff; not needed to run the booth
@@ -228,22 +265,30 @@ tools/              diagnostics, not needed at the booth
 
 | File | Role |
 |---|---|
-| `app.py` | Streamlit UI and stage machine |
+| `serve.py` | Starts the booth on localhost |
+| `app.py` | Streamlit UI and stage machine — fallback only |
+| `web/index.html` | The page. A face, and overlays that leave when they are done |
+| `web/face.js` | SVG face renderer — blink, gaze, expression easing, visemes |
+| `web/voice.js` | Mic capture with voice-activity detection, and audio playback |
+| `web/app.js` | Session controller: one input funnel, three buttons |
 | `tools/check_models.py` | Lists the vision models your OpenRouter key can currently use |
 | `tools/selfcheck.py` | Offline wiring test — no network, webcam, or model download |
 | `tools/check_voices.py` | Lists the ElevenLabs voices your key can reach, per host |
+| `aniwe/server.py` | Starlette JSON API — the stage machine the browser drives |
+| `aniwe/faces.py` | Per-persona face geometry and the expression presets |
+| `aniwe/visemes.py` | Text to a mouth-shape timeline, for lip sync |
+| `aniwe/intents.py` | Reads intent out of a spoken sentence, now that buttons are gone |
 | `aniwe/personas.py` | The cast — dataclass + roster |
 | `aniwe/prompt.py` | Builds system prompts; holds safety rules and the rubric |
 | `aniwe/session.py` | Persona draw, anti-repeat rotation, mood/quirk |
 | `aniwe/vision.py` | `analyze_cosplay()` and `converse()`, OpenRouter or Ollama |
 | `aniwe/stt.py` | Whisper transcription |
 | `aniwe/tts.py` | ElevenLabs / Piper / browser voice, per-persona voice IDs, audio tags |
-| `aniwe/sfx.py` | Web Audio shutter, drumroll, fanfare, applause — no asset files |
+| `aniwe/sfx.py` | Web Audio shutter, drumroll, fanfare, applause — Streamlit path only |
 | `aniwe/backends.py` | Connectivity probing and cloud-failure cooldown |
 | `aniwe/lines.py` | Persona-flavoured connective dialogue |
-| `aniwe/secrets.py` | Loads keys from `API/` or the environment, never from source |
+| `aniwe/secrets.py` | Loads `.env` and keys from `API/`, never from source |
 
 ## Next milestone
 
-Animated avatar rendering (currently kaomoji), then Phase 2 hardware:
-ESP32-S3-Korvo-2 with pi-cam and an I2S mic array.
+Phase 2 hardware: ESP32-S3-Korvo-2 with pi-cam and an I2S mic array.

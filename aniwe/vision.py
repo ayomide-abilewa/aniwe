@@ -17,7 +17,7 @@ from PIL import Image
 
 from . import backends
 from .personas import RATING_CATEGORIES, Persona
-from .prompt import converse_prompt, system_prompt
+from .prompt import converse_prompt, system_prompt, warmup_prompt
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
@@ -482,6 +482,43 @@ def analyze_cosplay(
     return result
 
 
+def warm_up(
+    history: list[tuple[str, str]],
+    persona: Persona,
+    mood: str,
+    quirk: str,
+    turns_so_far: int,
+    final: bool = False,
+) -> str:
+    """Small talk before the photo, while the visitor is still settling in.
+
+    Same shape as `converse`, different prompt: this host has not seen the costume and
+    has not scored anything, so it must not reference a verdict. `final` says the
+    shutter follows this line immediately, so it announces the picture instead of
+    asking one more question nobody will get to answer.
+    """
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": warmup_prompt(persona, mood, quirk, turns_so_far, final)}
+    ]
+    for speaker, text in history[-8:]:
+        role = "assistant" if speaker == persona.name else "user"
+        messages.append({"role": role, "content": text})
+
+    payload = {"messages": messages, "temperature": 0.9, "max_tokens": 160}
+    backend = backends.vision_backend()
+    try:
+        content = _post(backend, payload, backends.cloud_timeout())
+    except Exception:
+        if backend == "openrouter" and backends.ollama_available():
+            content = _post("ollama", payload, backends.cloud_timeout())
+        else:
+            raise
+    reply = content.strip()
+    # The shutter is about to fire. A trailing question would be asked and abandoned
+    # in the same breath, which is the same defect `converse` guards on its last turn.
+    return _drop_trailing_question(reply) if final else reply
+
+
 def converse(
     history: list[tuple[str, str]],
     persona: Persona,
@@ -489,12 +526,19 @@ def converse(
     quirk: str,
     character: str,
     overall_score: int,
+    last_turn: bool = False,
 ) -> str:
-    """Free-form in-character reply. `history` is (speaker, text), oldest first."""
+    """Free-form in-character reply. `history` is (speaker, text), oldest first.
+
+    `last_turn` says the sign-off follows immediately, so the reply must not end on a
+    question — otherwise the host asks something and hangs up before hearing it.
+    """
     messages: list[dict[str, Any]] = [
         {
             "role": "system",
-            "content": converse_prompt(persona, mood, quirk, character, overall_score),
+            "content": converse_prompt(
+                persona, mood, quirk, character, overall_score, last_turn
+            ),
         }
     ]
     for speaker, text in history[-8:]:
@@ -510,4 +554,31 @@ def converse(
             content = _post("ollama", payload, backends.cloud_timeout())
         else:
             raise
-    return content.strip()
+    return _drop_trailing_question(content.strip()) if last_turn else content.strip()
+
+
+_SENTENCE_END = re.compile(r"(?<=[.!?…])\s+")
+
+
+def _drop_trailing_question(reply: str) -> str:
+    """Cut a closing question off the host's last line.
+
+    The prompt asks for this and usually gets it, but "usually" is not good enough
+    when the sign-off plays immediately after: the host asks something and then says
+    goodbye without waiting, which reads as not listening.
+
+    Only the trailing run of questions goes. Interior ones stay, because several of
+    the hosts think out loud in rhetorical questions — strip those from Obi or Rin-Rin
+    and you get a line with the energy cut out of the middle.
+    """
+    stripped = reply.strip()
+    if not stripped.endswith("?"):
+        return stripped
+    sentences = [part for part in _SENTENCE_END.split(stripped) if part.strip()]
+    kept = list(sentences)
+    while kept and kept[-1].strip().endswith("?"):
+        kept.pop()
+    # Every sentence was a question — keep the original rather than say nothing.
+    return " ".join(kept).strip() if kept else stripped
+    # Every sentence was a question — keep the original rather than say nothing.
+    return " ".join(kept).strip() if kept else stripped

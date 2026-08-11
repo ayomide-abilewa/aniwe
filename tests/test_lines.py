@@ -2,7 +2,7 @@
 
 import pytest
 
-from aniwe.lines import overall_score, rank, rating_speech, reveal
+from aniwe.lines import camera_ready, overall_score, rank, rating_speech, reveal
 from aniwe.personas import RATING_CATEGORIES
 from aniwe.session import new_session
 
@@ -74,3 +74,30 @@ def test_reveal_falls_back_to_a_catchphrase_when_the_model_said_nothing():
     spoken = reveal(cast, "Nezuko (Demon Slayer)", 88, "")
     assert "Nezuko (Demon Slayer)" in spoken
     assert spoken.strip()
+
+
+def test_camera_ready_announces_the_shot_without_commanding_a_pose():
+    """The line the visitor hears as the shutter fires.
+
+    Announcing stays — nobody is photographed unawares. The instruction goes: telling
+    someone to pose turns a person mid-laugh into a person standing to attention.
+    """
+    cast = new_session(forced_id="obi", seed=1)
+    said = camera_ready(cast).lower()
+    assert "taking it now" in said
+    for order in ("pose", "strike a", "say ready", "smile for", "hold still"):
+        assert order not in said
+
+
+def test_camera_ready_speaks_in_the_hosts_own_expressions():
+    # The Japanese belongs to the character, not to the booth — Obi never says
+    # "naruhodo", so the line has to be drawn from this host's own palette.
+    cast = new_session(forced_id="obi", seed=1)
+    said = camera_ready(cast)
+    assert any(word.lower() in said.lower() for word in cast.persona.japanese_palette)
+
+
+def test_camera_ready_varies_between_visitors():
+    """Two people in the same queue should not hear the identical sentence."""
+    lines = {camera_ready(new_session(forced_id="obi", seed=seed)) for seed in range(12)}
+    assert len(lines) > 1

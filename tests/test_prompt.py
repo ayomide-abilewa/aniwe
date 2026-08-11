@@ -7,7 +7,7 @@ the prose should stay free to change without a test telling it not to.
 import pytest
 
 from aniwe.personas import ROSTER
-from aniwe.prompt import MOODS, QUIRKS, converse_prompt, system_prompt
+from aniwe.prompt import MOODS, QUIRKS, converse_prompt, system_prompt, warmup_prompt
 
 
 def flat(text: str) -> str:
@@ -132,3 +132,58 @@ def test_mood_and_quirk_land_in_the_prompt():
 
 def test_there_are_enough_combinations_to_feel_different_each_visit():
     assert len(ROSTER) * len(MOODS) * len(QUIRKS) >= 400
+
+
+# --- The chat before the photo -------------------------------------------------
+
+
+def test_the_warmup_prompt_never_mentions_a_score():
+    """This stage used to borrow `converse_prompt`, which opens with "you have already
+    rated this cosplay at 0/100" — the host referring to a verdict it had not reached,
+    on a costume it had not seen."""
+    prompt = flat(warmup_prompt(ROSTER[0], MOODS[0], QUIRKS[0], turns_so_far=0))
+    assert "0/100" not in prompt
+    assert "already rated" not in prompt
+    assert "you have not rated anything" in prompt
+
+
+def test_the_warmup_prompt_forbids_ordering_a_pose():
+    """The whole point of the change: the booth takes the picture, it does not direct
+    a performance or wait on a magic word."""
+    prompt = flat(warmup_prompt(ROSTER[0], MOODS[0], QUIRKS[0], turns_so_far=1))
+    assert "Never order them to pose or to say a magic word" in prompt
+    assert "There is no phrase they have to get right" in prompt
+
+
+def test_the_opener_asks_about_them_rather_than_the_costume():
+    prompt = flat(warmup_prompt(ROSTER[0], MOODS[0], QUIRKS[0], turns_so_far=0))
+    assert "first time at the convention" in prompt
+    assert "ONE easy opener" in prompt
+
+
+def test_later_warmup_turns_react_before_asking():
+    prompt = flat(warmup_prompt(ROSTER[0], MOODS[0], QUIRKS[0], turns_so_far=2))
+    assert "React to what they just said first" in prompt
+    assert "first time at the convention" not in prompt
+
+
+def test_the_final_warmup_line_does_not_ask_a_question():
+    """The shutter fires the moment this line ends. A question here is a host talking
+    over its own camera."""
+    prompt = flat(warmup_prompt(ROSTER[0], MOODS[0], QUIRKS[0], turns_so_far=9, final=True))
+    assert "Do not ask another question" in prompt
+    assert "taking it NOW" in prompt
+
+
+def test_the_warmup_prompt_keeps_the_japanese():
+    prompt = flat(warmup_prompt(ROSTER[0], MOODS[0], QUIRKS[0], turns_so_far=1))
+    assert "a word or two of Japanese" in prompt
+
+
+@pytest.mark.parametrize("persona", ROSTER, ids=lambda p: p.id)
+def test_safety_and_address_rules_reach_the_warmup_prompt(persona):
+    # Small talk is still the booth talking to a stranger about their appearance.
+    prompt = warmup_prompt(persona, MOODS[0], QUIRKS[0], turns_so_far=0)
+    assert "Judge the costume, not the person wearing it." in prompt
+    assert "ONE PERSON, FACE TO FACE" in prompt
+    assert persona.name in prompt

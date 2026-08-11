@@ -15,16 +15,26 @@ from aniwe import session
 # Anything that changes behaviour if it happens to be set in the developer's shell
 # or leaked in from .env. Cleared for every test so results don't depend on the
 # machine the suite runs on.
+#
+# This list has to keep pace with .env: importing aniwe.server now loads that file
+# at import time, so a knob added there and not cleared here becomes a test that
+# passes on this laptop and fails on a fresh checkout.
 _ENV_KEYS = (
     "ANIWE_FORCE_PERSONA",
     "OPENROUTER_MODEL",
     "OPENROUTER_API_KEY",
     "OLLAMA_MODEL",
+    "OLLAMA_HOST",
     "ELEVENLABS_MODEL",
     "ELEVENLABS_VOICE_ID",
     "ELEVENLABS_API_KEY",
     "TTS_PROVIDER",
+    "PIPER_VOICE",
     "WHISPER_MODEL",
+    "WHISPER_DEVICE",
+    "WHISPER_COMPUTE",
+    "WHISPER_LANGUAGE",
+    "WHISPER_THREADS",
 )
 
 

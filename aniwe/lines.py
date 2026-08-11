@@ -129,7 +129,33 @@ def declined(cast: SessionCast) -> str:
 
 
 def camera_ready(cast: SessionCast) -> str:
-    return f"{_expression(cast)}! Camera ready — strike the pose your character would be proud of!"
+    """The transition line the visitor hears as the shutter fires.
+
+    The booth does not command a pose or fish for "ready" — it tells them the picture
+    is happening, now, in the character's own words. Announcing is the part that
+    matters and the part that stays: nobody here gets photographed unawares. What went
+    is the instruction, because "strike a pose" is what turns a person mid-laugh into
+    a person standing to attention.
+
+    Drawn from a pool rather than fixed, so the second visitor in the queue does not
+    hear the first one's line word for word.
+    """
+    openings = (
+        "the camera already has you",
+        "I've got you framed",
+        "the lens is on you",
+        "you're already in the shot",
+    )
+    closings = (
+        "just stay as you are.",
+        "no need to do anything.",
+        "exactly like that.",
+        "don't move a thing.",
+    )
+    return (
+        f"{_expression(cast)}! {cast.rng.choice(openings).capitalize()} — "
+        f"taking it now, {cast.rng.choice(closings)}"
+    )
 
 
 def sign_off(cast: SessionCast) -> str:
