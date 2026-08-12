@@ -10,8 +10,12 @@ The whole site is a face. It blinks, its eyes track you around the booth, and it
 moves in time with what it is actually saying — driven by the waveform the visitor
 hears, with a spelling-derived viseme timeline as the fallback for the paths where the
 browser will not hand over the audio. Each of the ten hosts gets its own face: different
-eye shape, pupil, crest, mouth, palette, and its own resting expression, because a
+hair silhouette, eye shape, accessory, mouth, palette, and its own resting expression, because a
 persona swap the visitor cannot see is not a persona swap.
+
+The booth carries the Obafemi Awolowo University mark in the top-right corner. The
+logo is stored locally in `web/oau-logo.png`, so venue wifi cannot make the branding
+disappear during a demo.
 
 Expression follows the dialogue rather than being scripted — the emotion is inferred
 from the line, so a compliment lands differently from a verdict. Every value eases
@@ -129,7 +133,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-337 tests, under 2 seconds. Deliberately **offline**: no network, no model downloads,
+538 tests. Deliberately **offline**: no network, no model downloads,
 no camera, and the anti-repeat state file is redirected to a temp dir so a test run can
 never reshuffle the rotation the booth is relying on. That means the suite is usable on
 the venue laptop, on venue wifi, five minutes before doors.

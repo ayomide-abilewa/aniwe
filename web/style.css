@@ -99,6 +99,34 @@ body {
 }
 
 #controls { right: 24px; display: flex; gap: 10px; }
+#oauBrand {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  right: 24px;
+  z-index: 21;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 11px 7px 7px;
+  color: rgba(255, 255, 255, .9);
+  background: rgba(4, 7, 32, .58);
+  border: 1px solid rgba(255, 216, 52, .28);
+  border-radius: 15px;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, .3);
+}
+#oauBrand img { width: 49px; height: 49px; object-fit: contain; }
+#oauBrand span { display: grid; line-height: 1.1; }
+#oauBrand b { color: #ffd936; font-size: 15px; letter-spacing: .09em; }
+#oauBrand small { margin-top: 3px; font-size: 9px; letter-spacing: .035em; color: rgba(255, 255, 255, .62); }
+#shell.live #controls { top: max(85px, calc(env(safe-area-inset-top) + 72px)); }
+
+@media (max-width: 650px) {
+  #oauBrand span { display: none; }
+  #oauBrand { padding: 5px; border-radius: 12px; }
+  #oauBrand img { width: 42px; height: 42px; }
+  #shell.live #controls { top: max(72px, calc(env(safe-area-inset-top) + 58px)); }
+}
 #controls button {
   display: inline-flex; align-items: center; gap: 7px;
   padding: 9px 15px 9px 12px;

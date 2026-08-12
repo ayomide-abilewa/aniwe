@@ -26,7 +26,7 @@ class TestRoster:
     def test_hosts_are_distinguishable_at_a_glance(self):
         # Colour reads first at three metres, then silhouette. Two hosts sharing
         # both is a swap the visitor cannot perceive.
-        looks = [(face.eye_shape, face.accent) for face in faces.FACES.values()]
+        looks = [(face.hair_style, face.eye_shape, face.accent) for face in faces.FACES.values()]
         assert len(set(looks)) == len(looks)
 
     def test_accents_are_unique(self):
@@ -44,16 +44,20 @@ class TestRoster:
     def test_renderer_vocabulary_is_respected(self):
         # These strings are switch cases in web/face.js. A typo here is a face that
         # renders with no eyes and no error.
-        eyes = {"round", "visor", "crescent", "square", "star", "diamond", "scan", "droop"}
-        pupils = {"dot", "ring", "slit", "cross", "none"}
-        mouths = {"bar", "grille", "lips", "wave", "none"}
-        crests = {"antenna", "ears", "halo", "horns", "headphones", "bolt", "fins",
-                  "crown", "none"}
+        eyes = {"upturned", "sparkle", "gentle", "sharp", "droopy", "wide", "bold",
+                "hooded", "digital", "warm"}
+        hair = {"twintails", "ponytail", "long", "bob", "spiky", "short", "wavy",
+                "messy", "undercut", "odango"}
+        brows = {"thin", "thick", "arched", "straight", "angled"}
+        mouths = {"small", "wide", "full", "thin"}
+        accessories = {"ribbon", "headset", "flower", "eyepatch", "hairpin", "goggles",
+                       "headband", "crown", "headphones", "cap", "none"}
         for face in faces.FACES.values():
             assert face.eye_shape in eyes
-            assert face.pupil in pupils
+            assert face.hair_style in hair
+            assert face.brow_style in brows
             assert face.mouth_style in mouths
-            assert face.crest in crests
+            assert face.accessory in accessories
 
     def test_resting_and_signature_are_real_emotions(self):
         for face in faces.FACES.values():
@@ -62,7 +66,8 @@ class TestRoster:
 
     def test_colours_are_hex(self):
         for face in faces.FACES.values():
-            swatches = [face.chassis, face.rim, face.accent, face.eye_color, *face.bg]
+            swatches = [face.skin, face.skin_shade, face.accent, face.hair,
+                        face.hair_shade, face.eye_color, *face.bg]
             for colour in swatches:
                 assert colour.startswith("#") and len(colour) == 7
 
@@ -71,8 +76,8 @@ class TestRoster:
         # forced in through the environment and does not exist.
         face = faces.face_for("nobody")
         assert face.persona_id == "nobody"
-        assert face.eye_shape in {"round", "visor", "crescent", "square", "star",
-                                  "diamond", "scan", "droop"}
+        assert face.eye_shape in {"upturned", "sparkle", "gentle", "sharp", "droopy",
+                                  "wide", "bold", "hooded", "digital", "warm"}
 
 
 class TestExpressions:
@@ -167,10 +172,10 @@ class TestPayload:
 
     def test_payload_carries_everything_the_renderer_reads(self):
         payload = faces.payload(faces.face_for("kage"))
-        expected = {"persona_id", "bg", "chassis", "rim", "accent", "eye_color",
-                    "eye_shape", "pupil", "mouth_style", "head_round", "eye_gap",
-                    "eye_size", "crest", "blink_every", "gaze_drift", "resting",
-                    "signature", "flourishes"}
+        expected = {"persona_id", "bg", "skin", "skin_shade", "accent", "hair",
+                    "hair_shade", "eye_color", "hair_style", "eye_shape", "brow_style",
+                    "mouth_style", "head_round", "eye_gap", "eye_size", "accessory",
+                    "blink_every", "gaze_drift", "resting", "signature", "flourishes"}
         assert set(payload) == expected
 
     def test_every_face_serialises(self):

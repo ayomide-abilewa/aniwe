@@ -1,21 +1,26 @@
 """What each host looks like, and how a line of dialogue moves that face.
 
-The booth used to show a kaomoji. This is the same idea taken seriously: every host
-is a small robot head, drawn as SVG in the browser, and this module is the single
-source of truth for what that head is made of.
+The booth used to show a kaomoji, then a small robot head. This is the same idea
+taken further: every host is an anime character, drawn as SVG in the browser, and
+this module is the single source of truth for what that character is made of.
 
-Two things live here on purpose.
+Three things live here on purpose.
 
 **Geometry and palette**, because a face has to be recognisably *that* host from
 across a hall. Colour reads first at three metres, then silhouette — so no two
-hosts share an eye shape and a palette. Mochi is a drooping lilac blob; Kage is a
-narrow red visor. You should know who you got before you can read the name.
+hosts share a hair style, an eye shape, or an accent. Kaede is crimson twintails;
+Kage is a black undercut over one eye. You should know who you got before you can
+read the name.
 
 **Emotion**, because a face that holds one expression for a whole session reads as
 broken rather than calm. `emotion_for` picks an expression from the words the host
 is about to say. It is deliberately a keyword heuristic and not a model call: this
 runs on every single line, and a face that reacts 400ms late is worse than a face
 that is occasionally reacting to the wrong word.
+
+**Flourishes**, the anime shorthand — a sweatdrop, a sparkle, an anger vein. They
+carry emotion at a distance far better than a two-degree brow change does, which
+matters when the visitor is three metres back and looking at the queue.
 """
 
 import re
@@ -74,24 +79,35 @@ class Face:
     # Two-stop backdrop. The room behind the face changes with the host too — a
     # swap that only changes the head reads as a costume, not a different character.
     bg: tuple[str, str]
-    # Head shell, its rim, and the accent that lights up when the host is animated.
-    chassis: str
-    rim: str
+    # Skin, and the tone used for every shadow on it: under the chin, under the
+    # fringe, the crease of a squint. One shade rather than a gradient per part,
+    # because cel-shaded anime skin is exactly two tones.
+    skin: str
+    skin_shade: str
+    # The accent lights the UI as well as the character — score bars, the mic dot,
+    # the caption glow. It has to work as an interface colour, not only as a hair tone.
     accent: str
+    hair: str
+    hair_shade: str
+    # Iris. Anime eyes are the loudest thing on the face, so this reads before
+    # anything else does.
     eye_color: str
-    # round | visor | crescent | square | star | diamond | scan | droop
+    # twintails | ponytail | long | bob | spiky | short | wavy | messy | undercut | odango
+    hair_style: str
+    # upturned | sparkle | gentle | sharp | droopy | wide | bold | hooded | digital | warm
     eye_shape: str
-    # dot | ring | slit | cross | none
-    pupil: str
-    # bar | grille | lips | wave | none
+    # thin | thick | arched | straight | angled
+    brow_style: str
+    # small | wide | full | thin
     mouth_style: str
-    # Head outline: 0 is a rounded square, 1 is an egg.
+    # Jaw: 0 is an angular, squarer face, 1 is a soft round one.
     head_round: float
     # Eye spacing and size as fractions of the head, before expression is applied.
     eye_gap: float
     eye_size: float
-    # antenna | ears | halo | horns | headphones | bolt | fins | crown | none
-    crest: str
+    # ribbon | headset | flower | eyepatch | hairpin | goggles | headband | crown |
+    # headphones | cap | none
+    accessory: str
     # Seconds between blinks, before the expression's own multiplier.
     blink_every: float
     # How much the eyes wander when nothing is happening. 0 is a fixed stare.
@@ -100,7 +116,8 @@ class Face:
     resting: str = "neutral"
     # Reached for when the host is genuinely delighted — the peak of its range.
     signature: str = "happy"
-    # Extra flourishes the renderer draws: scanlines, sparkles, static, blush, tears.
+    # Anime shorthand the renderer draws over the face: sparkles, a sweatdrop, an
+    # anger vein, petals. Emotion-gated, so they appear only when they mean something.
     flourishes: tuple[str, ...] = field(default_factory=tuple)
 
 
@@ -108,20 +125,33 @@ FACES: dict[str, Face] = {
     "kaede": Face(
         persona_id="kaede",
         bg=("#2a1220", "#120a14"),
-        chassis="#f3d9e4", rim="#e0708f", accent="#ff5d8f", eye_color="#ff8fb0",
-        eye_shape="round", pupil="dot", mouth_style="lips",
-        head_round=0.72, eye_gap=0.40, eye_size=1.00, crest="fins",
+        skin="#ffd9c9", skin_shade="#e0a08d",
+        accent="#ff5d8f",
+        hair="#e0537a", hair_shade="#a1304f",
+        eye_color="#ff7aa2",
+        # Crimson twintails and a sharp upturned eye. The whole joke of a tsundere
+        # is the face disagreeing with the mouth, so she gets the blush and the
+        # sweatdrop and reaches for both constantly.
+        hair_style="twintails", eye_shape="upturned",
+        brow_style="thin", mouth_style="small",
+        head_round=0.72, eye_gap=0.19, eye_size=1.00,
+        accessory="ribbon",
         blink_every=3.1, gaze_drift=0.85,
         resting="annoyed", signature="smug",
-        # The whole joke of a tsundere is the face disagreeing with the mouth.
-        flourishes=("blush",),
+        flourishes=("blush", "sweatdrop", "anger"),
     ),
     "rinrin": Face(
         persona_id="rinrin",
         bg=("#3a1a06", "#170a04"),
-        chassis="#ffe8b0", rim="#ff8a1f", accent="#ffb020", eye_color="#fff2c8",
-        eye_shape="star", pupil="none", mouth_style="wave",
-        head_round=0.55, eye_gap=0.42, eye_size=1.14, crest="crown",
+        skin="#ffdcb8", skin_shade="#e0a877",
+        accent="#ffb020",
+        hair="#ff8a1f", hair_shade="#c05c07",
+        eye_color="#ffd35e",
+        # Star highlights in the iris, because the announcer is permanently amazed.
+        hair_style="ponytail", eye_shape="sparkle",
+        brow_style="thick", mouth_style="wide",
+        head_round=0.55, eye_gap=0.20, eye_size=1.14,
+        accessory="headset",
         blink_every=2.2, gaze_drift=1.45,
         resting="excited", signature="excited",
         flourishes=("sparkle", "speedlines"),
@@ -129,50 +159,78 @@ FACES: dict[str, Face] = {
     "yuki": Face(
         persona_id="yuki",
         bg=("#101c26", "#070d12"),
-        chassis="#e9f4f7", rim="#7fb3c8", accent="#8fd8ea", eye_color="#bde9f5",
-        eye_shape="crescent", pupil="ring", mouth_style="lips",
-        head_round=0.88, eye_gap=0.38, eye_size=0.96, crest="halo",
+        skin="#fdeae0", skin_shade="#dfb8a8",
+        accent="#8fd8ea",
+        hair="#dceef7", hair_shade="#98c0d2",
+        eye_color="#7fc9e0",
+        hair_style="long", eye_shape="gentle",
+        brow_style="arched", mouth_style="full",
+        head_round=0.88, eye_gap=0.18, eye_size=0.96,
+        accessory="flower",
         blink_every=4.6, gaze_drift=0.45,
         resting="tender", signature="tender",
-        flourishes=("petals",),
+        flourishes=("petals", "blush"),
     ),
     "kage": Face(
         persona_id="kage",
         bg=("#140b1c", "#08060c"),
-        chassis="#2b2440", rim="#6b3fd4", accent="#c0392b", eye_color="#ff3b30",
-        eye_shape="visor", pupil="slit", mouth_style="none",
-        head_round=0.42, eye_gap=0.00, eye_size=1.00, crest="horns",
+        skin="#e8d5cc", skin_shade="#b79a90",
+        accent="#c0392b",
+        hair="#241d38", hair_shade="#120e1e",
+        eye_color="#ff3b30",
+        # The fringe covers one eye outright and the other is behind an eyepatch.
+        # One visible red iris is the entire read, and it is enough.
+        hair_style="undercut", eye_shape="sharp",
+        brow_style="angled", mouth_style="thin",
+        head_round=0.42, eye_gap=0.19, eye_size=1.00,
+        accessory="eyepatch",
         blink_every=6.5, gaze_drift=0.30,
         resting="smug", signature="smug",
-        # No mouth at all. Kage's whole read is the visor narrowing.
         flourishes=("smoke",),
     ),
     "mochi": Face(
         persona_id="mochi",
         bg=("#1b1630", "#0c0a17"),
-        chassis="#efe6ff", rim="#b9a6e8", accent="#c3a7ff", eye_color="#8f7fc4",
-        eye_shape="droop", pupil="none", mouth_style="bar",
-        head_round=1.00, eye_gap=0.36, eye_size=0.90, crest="ears",
+        skin="#ffe6da", skin_shade="#e0b6a4",
+        accent="#c3a7ff",
+        hair="#cbb8f0", hair_shade="#9781c7",
+        eye_color="#a58fd8",
+        hair_style="bob", eye_shape="droopy",
+        brow_style="thin", mouth_style="small",
+        head_round=1.00, eye_gap=0.17, eye_size=0.90,
+        accessory="hairpin",
         blink_every=2.0, gaze_drift=0.25,
         resting="sleepy", signature="happy",
-        flourishes=("zzz",),
+        flourishes=("zzz", "blush"),
     ),
     "hoshikawa": Face(
         persona_id="hoshikawa",
         bg=("#062218", "#03100c"),
-        chassis="#d8fff0", rim="#25c281", accent="#39ff9e", eye_color="#7dffce",
-        eye_shape="round", pupil="cross", mouth_style="grille",
-        head_round=0.30, eye_gap=0.46, eye_size=1.08, crest="antenna",
+        skin="#f6d9c0", skin_shade="#d0a884",
+        accent="#39ff9e",
+        hair="#7fe3b4", hair_shade="#2f9c70",
+        eye_color="#7dffce",
+        # Goggles shoved up onto the forehead and hair that has clearly not been
+        # slept on. The mad scientist should look mid-experiment at all times.
+        hair_style="messy", eye_shape="wide",
+        brow_style="straight", mouth_style="wide",
+        head_round=0.30, eye_gap=0.21, eye_size=1.08,
+        accessory="goggles",
         blink_every=1.7, gaze_drift=1.60,
         resting="excited", signature="surprised",
-        flourishes=("readout", "sparkle"),
+        flourishes=("readout", "sparkle", "sweatdrop"),
     ),
     "taiga": Face(
         persona_id="taiga",
         bg=("#2c0d0b", "#130706"),
-        chassis="#ffdfd0", rim="#ff5a36", accent="#ff7a45", eye_color="#ffb08a",
-        eye_shape="round", pupil="dot", mouth_style="lips",
-        head_round=0.62, eye_gap=0.41, eye_size=1.10, crest="bolt",
+        skin="#f0c39a", skin_shade="#c78e5f",
+        accent="#ff7a45",
+        hair="#ff5a36", hair_shade="#ad3117",
+        eye_color="#ffb04a",
+        hair_style="spiky", eye_shape="bold",
+        brow_style="thick", mouth_style="wide",
+        head_round=0.62, eye_gap=0.20, eye_size=1.10,
+        accessory="headband",
         blink_every=2.6, gaze_drift=1.15,
         resting="happy", signature="excited",
         # He gets choked up about a well-made seam. That should be visible.
@@ -181,9 +239,14 @@ FACES: dict[str, Face] = {
     "vesper": Face(
         persona_id="vesper",
         bg=("#1d0b26", "#0b0511"),
-        chassis="#f0e2ff", rim="#a24bd8", accent="#e0a3ff", eye_color="#d38bff",
-        eye_shape="diamond", pupil="ring", mouth_style="lips",
-        head_round=0.66, eye_gap=0.40, eye_size=1.02, crest="crown",
+        skin="#f7e0da", skin_shade="#d3a9a1",
+        accent="#e0a3ff",
+        hair="#6a2f8f", hair_shade="#3d1655",
+        eye_color="#d38bff",
+        hair_style="wavy", eye_shape="hooded",
+        brow_style="arched", mouth_style="full",
+        head_round=0.66, eye_gap=0.19, eye_size=1.02,
+        accessory="crown",
         blink_every=3.8, gaze_drift=0.60,
         resting="smug", signature="smug",
         flourishes=("sparkle", "petals"),
@@ -191,9 +254,16 @@ FACES: dict[str, Face] = {
     "pixel": Face(
         persona_id="pixel",
         bg=("#04202a", "#020e13"),
-        chassis="#d6faff", rim="#00b8d4", accent="#22e6ff", eye_color="#5ef2ff",
-        eye_shape="scan", pupil="none", mouth_style="wave",
-        head_round=0.16, eye_gap=0.44, eye_size=1.06, crest="headphones",
+        skin="#f2e2e8", skin_shade="#c9adb9",
+        accent="#22e6ff",
+        hair="#5ef2ff", hair_shade="#0f96ad",
+        eye_color="#5ef2ff",
+        # Still a person, but a synthetic one: the iris has a scanline running
+        # through it and the whole face tears into a bad frame when she glitches.
+        hair_style="odango", eye_shape="digital",
+        brow_style="straight", mouth_style="thin",
+        head_round=0.16, eye_gap=0.20, eye_size=1.06,
+        accessory="headphones",
         blink_every=1.3, gaze_drift=1.30,
         resting="glitch", signature="glitch",
         flourishes=("scanlines", "static", "readout"),
@@ -201,9 +271,14 @@ FACES: dict[str, Face] = {
     "obi": Face(
         persona_id="obi",
         bg=("#0d2a12", "#05130a"),
-        chassis="#e6ffd9", rim="#4caf50", accent="#8bff5a", eye_color="#c6ff9e",
-        eye_shape="round", pupil="dot", mouth_style="grille",
-        head_round=0.58, eye_gap=0.43, eye_size=1.12, crest="antenna",
+        skin="#7d4a22", skin_shade="#543013",
+        accent="#8bff5a",
+        hair="#241f1d", hair_shade="#100d0c",
+        eye_color="#c6ff9e",
+        hair_style="short", eye_shape="warm",
+        brow_style="thick", mouth_style="wide",
+        head_round=0.58, eye_gap=0.20, eye_size=1.12,
+        accessory="cap",
         blink_every=2.4, gaze_drift=1.25,
         resting="happy", signature="excited",
         flourishes=("sparkle", "speedlines"),
@@ -216,9 +291,14 @@ def face_for(persona_id: str) -> Face:
     return FACES.get(persona_id) or Face(
         persona_id=persona_id,
         bg=("#151a24", "#080a0e"),
-        chassis="#e8edf5", rim="#7f8ea8", accent="#8fb6ff", eye_color="#bcd4ff",
-        eye_shape="round", pupil="dot", mouth_style="bar",
-        head_round=0.60, eye_gap=0.40, eye_size=1.0, crest="antenna",
+        skin="#f3ddd0", skin_shade="#d0aa98",
+        accent="#8fb6ff",
+        hair="#4b5772", hair_shade="#2b3346",
+        eye_color="#bcd4ff",
+        hair_style="short", eye_shape="warm",
+        brow_style="straight", mouth_style="wide",
+        head_round=0.60, eye_gap=0.19, eye_size=1.0,
+        accessory="none",
         blink_every=3.0, gaze_drift=0.8,
     )
 
@@ -302,17 +382,20 @@ def payload(face: Face) -> dict:
     return {
         "persona_id": face.persona_id,
         "bg": list(face.bg),
-        "chassis": face.chassis,
-        "rim": face.rim,
+        "skin": face.skin,
+        "skin_shade": face.skin_shade,
         "accent": face.accent,
+        "hair": face.hair,
+        "hair_shade": face.hair_shade,
         "eye_color": face.eye_color,
+        "hair_style": face.hair_style,
         "eye_shape": face.eye_shape,
-        "pupil": face.pupil,
+        "brow_style": face.brow_style,
         "mouth_style": face.mouth_style,
         "head_round": face.head_round,
         "eye_gap": face.eye_gap,
         "eye_size": face.eye_size,
-        "crest": face.crest,
+        "accessory": face.accessory,
         "blink_every": face.blink_every,
         "gaze_drift": face.gaze_drift,
         "resting": face.resting,
