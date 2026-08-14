@@ -4,12 +4,9 @@ Which is most of the time: the account's credits are spent, so `tts.speak` retur
 nothing and the browser says every line in the booth. That makes this the voice
 visitors actually hear, not a degraded path worth half a test.
 
-The property that matters is *distinctness*. Ten hosts sharing one voice is one
-character in ten hats, and the tsundere and the brooding villain are the pair it
-shows on worst.
+The property that matters is *distinctness*. Obi and Amara must still read as two
+different people whenever ElevenLabs is unavailable.
 """
-
-import re
 
 import pytest
 
@@ -48,18 +45,17 @@ def test_every_host_still_resolves_on_a_bare_windows_install(persona):
 
 
 def test_the_hosts_do_not_all_collapse_onto_one_voice():
-    # The defect this replaced: a single regex meant all ten matched Zira.
+    # A single fallback regex must not make both hosts sound identical.
     picked = {persona.id: resolve(persona, BARE_WINDOWS) for persona in ROSTER}
     assert len(set(picked.values())) > 1, picked
 
 
-def test_the_tsundere_and_the_edgelord_never_sound_alike():
-    """The pair a visitor is most likely to hear back to back and notice. Kaede is
-    bright and quick; Kage is the deepest voice in the booth."""
-    kaede = next(p for p in ROSTER if p.id == "kaede")
-    kage = next(p for p in ROSTER if p.id == "kage")
-    assert resolve(kaede, BARE_WINDOWS) != resolve(kage, BARE_WINDOWS)
-    assert kaede.speech_pitch > kage.speech_pitch
+def test_amara_and_obi_never_sound_alike():
+    """The two recurring hosts need clearly different fallback deliveries."""
+    amara = next(p for p in ROSTER if p.id == "amara")
+    obi = next(p for p in ROSTER if p.id == "obi")
+    assert resolve(amara, BARE_WINDOWS) != resolve(obi, BARE_WINDOWS)
+    assert amara.speech_pitch > obi.speech_pitch
 
 
 def test_no_two_hosts_share_every_voice_setting():
@@ -80,20 +76,6 @@ def test_voice_settings_stay_inside_what_the_web_speech_api_accepts(persona):
 
 
 @pytest.mark.parametrize("persona", ROSTER, ids=lambda p: p.id)
-def test_the_mutter_rate_stays_legal_too(persona):
-    """Thinking lines are spoken slightly slower and lower than the host's normal
-    voice. The arithmetic in web/voice.js must not push either out of range."""
-    assert 0.1 <= max(0.5, persona.speech_rate * 0.94) <= 10
-    assert 0.0 <= max(0.4, persona.speech_pitch * 0.97) <= 2.0
-
-
-@pytest.mark.parametrize("persona", ROSTER, ids=lambda p: p.id)
-def test_every_host_has_something_to_mutter(persona):
-    # `startThinking` falls back to catchphrases, so one of the two must be there or
-    # the booth waits in silence.
-    assert persona.thinking_lines or persona.catchphrases
-
-
 # --- what actually reaches the browser --------------------------------------
 #
 # The two tests below guard wiring, not copy. `speakable()` knowing how to say "Hmph"
@@ -108,21 +90,8 @@ def payload_for(persona_id):
 
 @pytest.mark.parametrize("persona", ROSTER, ids=lambda p: p.id)
 def test_the_session_payload_carries_this_hosts_voice(persona):
-    """Sent once per session, because thinking lines are spoken by the browser and
-    never pass through `_speak` where the per-line settings are attached."""
+    """The browser receives the selected host's fallback voice settings."""
     voice = payload_for(persona.id)["voice"]
     assert voice["prefer"] == list(persona.browser_voices)
     assert voice["rate"] == persona.speech_rate
     assert voice["pitch"] == persona.speech_pitch
-
-
-@pytest.mark.parametrize("persona", ROSTER, ids=lambda p: p.id)
-def test_thinking_lines_arrive_with_a_pronounceable_form(persona):
-    """Caption keeps the character's spelling, the voice gets the respelling. Both
-    forms have to be there or the caller has nothing to choose between."""
-    lines = payload_for(persona.id)["thinking_lines"]
-    assert lines, f"{persona.id} would wait in silence"
-    for line in lines:
-        assert line["text"] and line["speech"]
-        for token in re.findall(r"[A-Za-z']{2,}", line["speech"]):
-            assert re.search(r"[aeiouyAEIOUY]", token), f"{token!r} gets spelled out loud"

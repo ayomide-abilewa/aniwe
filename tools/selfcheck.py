@@ -51,7 +51,7 @@ check("sfx module exposes the booth sounds", callable(sfx.play_rank) and callabl
 # faster-whisper to be installed yet — the heavy import is lazy.
 check("stt imports without faster-whisper", isinstance(stt.is_available(), bool),
       f"whisper {'ready' if stt.is_available() else 'not installed'}")
-check("roster size >= 10", len(ROSTER) >= 10, f"got {len(ROSTER)}")
+check("roster contains both hosts", len(ROSTER) == 2, f"got {len(ROSTER)}")
 check("persona ids unique", len({p.id for p in ROSTER}) == len(ROSTER))
 check("Obi present (Naija host)", any(p.id == "obi" for p in ROSTER))
 
@@ -60,11 +60,6 @@ check("pet_category values valid", not bad_pet, str(bad_pet))
 
 thin = [p.id for p in ROSTER if len(p.catchphrases) < 3 or len(p.greeting_pool) < 3]
 check("every persona has >=3 lines and >=3 greetings", not thin, str(thin))
-
-# thinking_lines defaults to () so a new persona cannot break the app, which means a
-# forgotten one would silently fall back to catchphrases. Catch that here instead.
-no_thinking = [p.id for p in ROSTER if len(p.thinking_lines) < 3]
-check("every persona has >=3 thinking lines", not no_thinking, str(no_thinking))
 
 # The whole point of ten hosts is that they do not sound like one person. A shared
 # voice ID undoes that at the audio layer, where it is most obvious.
@@ -78,7 +73,7 @@ flat = [p.id for p in ROSTER if not (0.6 <= p.speech_rate <= 1.5 and 0.5 <= p.sp
 check("browser speech rate/pitch are in range", not flat, str(flat))
 check(
     "browser voices differ between hosts",
-    len({(p.speech_rate, p.speech_pitch) for p in ROSTER}) >= 8,
+    len({(p.speech_rate, p.speech_pitch) for p in ROSTER}) == len(ROSTER),
 )
 
 # The visitor is one person standing in front of the booth, not an audience. This
@@ -86,7 +81,7 @@ check(
 _ALL_LINES = [
     text
     for p in ROSTER
-    for text in p.catchphrases + p.greeting_pool + p.thinking_lines + p.speech_tics
+    for text in p.catchphrases + p.greeting_pool + p.speech_tics
 ]
 _BANNED = ("ladies and gentlemen", "ladies and gentleman", "judges", "the crowd goes")
 broadcast = [t for t in _ALL_LINES if any(b in t.lower() for b in _BANNED)]
@@ -173,7 +168,7 @@ try:
     )
 
     counts = collections.Counter(ids)
-    check("all personas reachable over 24 draws", len(counts) >= 8, f"{len(counts)} distinct")
+    check("all personas reachable over 24 draws", len(counts) == len(ROSTER), f"{len(counts)} distinct")
     check("greeting varies within persona", len({d.greeting for d in draws}) > 6)
     check("mood/quirk pairs vary", len({(d.mood, d.quirk) for d in draws}) > 15)
 
@@ -195,31 +190,21 @@ try:
     print("5. Connective dialogue is persona-flavoured")
     print("=" * 62)
     obi = session.new_session(forced_id="obi", seed=7)
-    mochi = session.new_session(forced_id="mochi", seed=7)
+    amara = session.new_session(forced_id="amara", seed=7)
     obi_conf = lines.confirmation(obi, "Zoro", False)
-    mochi_conf = lines.confirmation(mochi, "Zoro", False)
-    check("Obi and Mochi phrase corrections differently", obi_conf != mochi_conf)
+    amara_conf = lines.confirmation(amara, "Zoro", False)
+    check("Obi and Amara phrase corrections differently", obi_conf != amara_conf)
     check("no hardcoded 'Naruhodo' leaking into Obi", "Naruhodo" not in obi_conf)
     check("sign-off is persona-flavoured", "arigatou" not in lines.sign_off(obi).lower())
-
-    obi_thinks = {lines.thinking(obi) for _ in range(40)}
-    check("thinking lines come from this persona's own pool",
-          obi_thinks <= set(obi.persona.thinking_lines))
-    check("thinking lines vary within a session", len(obi_thinks) >= 3, f"{len(obi_thinks)} distinct")
-    check("thinking lines differ between hosts",
-          not (obi_thinks & set(mochi.persona.thinking_lines)))
-    check("thinking accepts a context suffix", "photo" in lines.thinking(obi, "studying the photo"))
 
     check("rank bands cover the whole range",
           [lines.rank(s)[0] for s in (95, 84, 73, 62, 41, 0)] == ["S", "A", "B", "C", "D", "D"],
           str([lines.rank(s) for s in (95, 84, 73, 62, 41, 0)]))
 
     print(f"      Obi:   {obi_conf}")
-    print(f"      Mochi: {mochi_conf}")
+    print(f"      Amara: {amara_conf}")
     print(f"      Obi camera-ready: {lines.camera_ready(obi)}")
     print(f"      Obi sign-off:     {lines.sign_off(obi)}")
-    print(f"      Obi thinking:     {lines.thinking(obi)}")
-    print(f"      Mochi thinking:   {lines.thinking(mochi)}")
 
 finally:
     state.unlink(missing_ok=True)

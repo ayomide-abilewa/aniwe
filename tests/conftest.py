@@ -21,6 +21,8 @@ from aniwe import session
 # passes on this laptop and fails on a fresh checkout.
 _ENV_KEYS = (
     "ANIWE_FORCE_PERSONA",
+    "ANIWE_WARMUP",
+    "ANIWE_EXCHANGES",
     "OPENROUTER_MODEL",
     "OPENROUTER_API_KEY",
     "OLLAMA_MODEL",

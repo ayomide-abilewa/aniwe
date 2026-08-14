@@ -8,8 +8,8 @@ Three things live here on purpose.
 
 **Geometry and palette**, because a face has to be recognisably *that* host from
 across a hall. Colour reads first at three metres, then silhouette — so no two
-hosts share a hair style, an eye shape, or an accent. Kaede is crimson twintails;
-Kage is a black undercut over one eye. You should know who you got before you can
+hosts share a hair style, an eye shape, or an accent. Amara has dark odango hair;
+Obi wears a cap over short hair. You should know who you got before you can
 read the name.
 
 **Emotion**, because a face that holds one expression for a whole session reads as
@@ -122,159 +122,28 @@ class Face:
 
 
 FACES: dict[str, Face] = {
-    "kaede": Face(
-        persona_id="kaede",
-        bg=("#2a1220", "#120a14"),
-        skin="#ffd9c9", skin_shade="#e0a08d",
-        accent="#ff5d8f",
-        hair="#e0537a", hair_shade="#a1304f",
-        eye_color="#ff7aa2",
-        # Crimson twintails and a sharp upturned eye. The whole joke of a tsundere
-        # is the face disagreeing with the mouth, so she gets the blush and the
-        # sweatdrop and reaches for both constantly.
-        hair_style="twintails", eye_shape="upturned",
-        brow_style="thin", mouth_style="small",
-        head_round=0.72, eye_gap=0.19, eye_size=1.00,
-        accessory="ribbon",
-        blink_every=3.1, gaze_drift=0.85,
-        resting="annoyed", signature="smug",
-        flourishes=("blush", "sweatdrop", "anger"),
-    ),
-    "rinrin": Face(
-        persona_id="rinrin",
-        bg=("#3a1a06", "#170a04"),
-        skin="#ffdcb8", skin_shade="#e0a877",
-        accent="#ffb020",
-        hair="#ff8a1f", hair_shade="#c05c07",
-        eye_color="#ffd35e",
-        # Star highlights in the iris, because the announcer is permanently amazed.
-        hair_style="ponytail", eye_shape="sparkle",
-        brow_style="thick", mouth_style="wide",
-        head_round=0.55, eye_gap=0.20, eye_size=1.14,
-        accessory="headset",
-        blink_every=2.2, gaze_drift=1.45,
-        resting="excited", signature="excited",
-        flourishes=("sparkle", "speedlines"),
-    ),
-    "yuki": Face(
-        persona_id="yuki",
-        bg=("#101c26", "#070d12"),
-        skin="#fdeae0", skin_shade="#dfb8a8",
-        accent="#8fd8ea",
-        hair="#dceef7", hair_shade="#98c0d2",
-        eye_color="#7fc9e0",
-        hair_style="long", eye_shape="gentle",
-        brow_style="arched", mouth_style="full",
-        head_round=0.88, eye_gap=0.18, eye_size=0.96,
-        accessory="flower",
-        blink_every=4.6, gaze_drift=0.45,
-        resting="tender", signature="tender",
-        flourishes=("petals", "blush"),
-    ),
-    "kage": Face(
-        persona_id="kage",
-        bg=("#140b1c", "#08060c"),
-        skin="#e8d5cc", skin_shade="#b79a90",
-        accent="#c0392b",
-        hair="#241d38", hair_shade="#120e1e",
-        eye_color="#ff3b30",
-        # The fringe covers one eye outright and the other is behind an eyepatch.
-        # One visible red iris is the entire read, and it is enough.
-        hair_style="undercut", eye_shape="sharp",
-        brow_style="angled", mouth_style="thin",
-        head_round=0.42, eye_gap=0.19, eye_size=1.00,
-        accessory="eyepatch",
-        blink_every=6.5, gaze_drift=0.30,
-        resting="smug", signature="smug",
-        flourishes=("smoke",),
-    ),
-    "mochi": Face(
-        persona_id="mochi",
-        bg=("#1b1630", "#0c0a17"),
-        skin="#ffe6da", skin_shade="#e0b6a4",
-        accent="#c3a7ff",
-        hair="#cbb8f0", hair_shade="#9781c7",
-        eye_color="#a58fd8",
-        hair_style="bob", eye_shape="droopy",
-        brow_style="thin", mouth_style="small",
-        head_round=1.00, eye_gap=0.17, eye_size=0.90,
-        accessory="hairpin",
-        blink_every=2.0, gaze_drift=0.25,
-        resting="sleepy", signature="happy",
-        flourishes=("zzz", "blush"),
-    ),
-    "hoshikawa": Face(
-        persona_id="hoshikawa",
-        bg=("#062218", "#03100c"),
-        skin="#f6d9c0", skin_shade="#d0a884",
-        accent="#39ff9e",
-        hair="#7fe3b4", hair_shade="#2f9c70",
-        eye_color="#7dffce",
-        # Goggles shoved up onto the forehead and hair that has clearly not been
-        # slept on. The mad scientist should look mid-experiment at all times.
-        hair_style="messy", eye_shape="wide",
-        brow_style="straight", mouth_style="wide",
-        head_round=0.30, eye_gap=0.21, eye_size=1.08,
-        accessory="goggles",
-        blink_every=1.7, gaze_drift=1.60,
-        resting="excited", signature="surprised",
-        flourishes=("readout", "sparkle", "sweatdrop"),
-    ),
-    "taiga": Face(
-        persona_id="taiga",
-        bg=("#2c0d0b", "#130706"),
-        skin="#f0c39a", skin_shade="#c78e5f",
-        accent="#ff7a45",
-        hair="#ff5a36", hair_shade="#ad3117",
-        eye_color="#ffb04a",
-        hair_style="spiky", eye_shape="bold",
-        brow_style="thick", mouth_style="wide",
-        head_round=0.62, eye_gap=0.20, eye_size=1.10,
-        accessory="headband",
-        blink_every=2.6, gaze_drift=1.15,
-        resting="happy", signature="excited",
-        # He gets choked up about a well-made seam. That should be visible.
-        flourishes=("flame", "tears"),
-    ),
-    "vesper": Face(
-        persona_id="vesper",
-        bg=("#1d0b26", "#0b0511"),
-        skin="#f7e0da", skin_shade="#d3a9a1",
-        accent="#e0a3ff",
-        hair="#6a2f8f", hair_shade="#3d1655",
-        eye_color="#d38bff",
-        hair_style="wavy", eye_shape="hooded",
-        brow_style="arched", mouth_style="full",
-        head_round=0.66, eye_gap=0.19, eye_size=1.02,
-        accessory="crown",
-        blink_every=3.8, gaze_drift=0.60,
-        resting="smug", signature="smug",
-        flourishes=("sparkle", "petals"),
-    ),
-    "pixel": Face(
-        persona_id="pixel",
-        bg=("#04202a", "#020e13"),
-        skin="#f2e2e8", skin_shade="#c9adb9",
-        accent="#22e6ff",
-        hair="#5ef2ff", hair_shade="#0f96ad",
-        eye_color="#5ef2ff",
-        # Still a person, but a synthetic one: the iris has a scanline running
-        # through it and the whole face tears into a bad frame when she glitches.
-        hair_style="odango", eye_shape="digital",
-        brow_style="straight", mouth_style="thin",
-        head_round=0.16, eye_gap=0.20, eye_size=1.06,
+    "amara": Face(
+        persona_id="amara",
+        bg=("#3b0764", "#020617"),
+        skin="#8f542e", skin_shade="#63371e",
+        accent="#f59e0b",
+        hair="#211511", hair_shade="#0f0907",
+        eye_color="#ffd477",
+        hair_style="odango", eye_shape="sparkle",
+        brow_style="arched", mouth_style="wide",
+        head_round=0.64, eye_gap=0.20, eye_size=1.18,
         accessory="headphones",
-        blink_every=1.3, gaze_drift=1.30,
-        resting="glitch", signature="glitch",
-        flourishes=("scanlines", "static", "readout"),
+        blink_every=2.0, gaze_drift=1.30,
+        resting="happy", signature="smug",
+        flourishes=("sparkle", "petals"),
     ),
     "obi": Face(
         persona_id="obi",
-        bg=("#0d2a12", "#05130a"),
+        bg=("#1e1b4b", "#020617"),
         skin="#7d4a22", skin_shade="#543013",
-        accent="#8bff5a",
-        hair="#241f1d", hair_shade="#100d0c",
-        eye_color="#c6ff9e",
+        accent="#f46434",
+        hair="#241f2b", hair_shade="#0f0b16",
+        eye_color="#fcd34d",
         hair_style="short", eye_shape="warm",
         brow_style="thick", mouth_style="wide",
         head_round=0.58, eye_gap=0.20, eye_size=1.12,
@@ -284,7 +153,6 @@ FACES: dict[str, Face] = {
         flourishes=("sparkle", "speedlines"),
     ),
 }
-
 
 def face_for(persona_id: str) -> Face:
     """This host's face, or a plain one. A missing face must never end a session."""
@@ -334,7 +202,7 @@ def emotion_for(text: str, face: Face, fallback: str | None = None) -> str:
     """Best expression for a line this host is about to say.
 
     Falls back to the face's resting expression rather than "neutral", because
-    neutral on Rin-Rin is out of character — her calm *is* excited.
+    a host's configured resting expression may deliberately be more animated than neutral.
     """
     lowered = (text or "").lower()
     if not lowered.strip():

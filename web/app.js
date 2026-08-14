@@ -11,8 +11,8 @@
  * it meant based on the stage; this file never branches on intent.
  */
 
-import { FaceRenderer } from './face.js';
-import { VoiceIn, VoiceOut } from './voice.js';
+import { FaceRenderer } from './face.js?v=20260815-1';
+import { VoiceIn, VoiceOut } from './voice.js?v=20260815-1';
 
 // Expression presets. Mirrors EXPRESSIONS in aniwe/faces.py — kept here rather than
 // fetched so the face can animate before the first request comes back.
@@ -37,19 +37,25 @@ export class Booth {
   constructor() {
     this.session = '';
     this.stage = 'idle';
-    this.thinkingLines = [];
+    this.personaId = '';
     this.photoBlob = null;
     this.cameraStream = null;
+    this.photoSource = null;
+    this.captureMode = '';
+    this.initialCaptureStarted = false;
     this.busy = false;
-    this.thinkingTimer = 0;
     this.pointerBound = false;
+    this.photoRetries = 0;
+    this.analyzing = false;
 
     this.face = new FaceRenderer($('face'));
     this.voiceOut = new VoiceOut(this.face);
     this.voiceIn = null;
 
-    $('startBtn').addEventListener('click', () => this.start());
+    $('autoStartBtn').addEventListener('click', () => this.start('camera'));
+    $('uploadStartBtn').addEventListener('click', () => this.start('upload'));
     $('restartBtn').addEventListener('click', () => this.restart());
+    $('nextPersonBtn').addEventListener('click', () => this.restart());
     $('stopBtn').addEventListener('click', () => this.stop());
     $('uploadBtn').addEventListener('click', () => $('fileInput').click());
     $('shootBtn').addEventListener('click', () => this.takeTheShot());
@@ -109,6 +115,11 @@ export class Booth {
     this._toastTimer = setTimeout(() => node.classList.remove('show'), bad ? 7000 : 4000);
   }
 
+  operatorError(error, message = 'Operator check needed.') {
+    console.error('[aniwe]', error);
+    this.toast(message, true);
+  }
+
   setPanel(name) {
     // Panels are the only chrome. Exactly one is visible at a time, and "none" is a
     // valid state — during a spoken line the face should be the only thing on screen.
@@ -120,11 +131,16 @@ export class Booth {
   setMic(state) {
     $('mic').dataset.state = state;
     $('micLabel').textContent = {
-      idle: '', listening: 'listening', hearing: 'hearing you',
-      thinking: 'thinking', off: 'mic off',
+      idle: '', listening: 'Listening — speak now', hearing: 'I can hear you…',
+      thinking: 'Transcribing your words…', off: 'Microphone unavailable',
     }[state] || '';
+    if (state === 'hearing') $('heard').classList.remove('on');
     if (state === 'listening') this.face.setListening(true);
     if (state === 'idle' || state === 'off') this.face.setListening(false);
+  }
+
+  setMicLevel(level) {
+    $('mic').style.setProperty('--mic-level', Math.max(0.04, Math.min(1, level)));
   }
 
   /* --- Speech -------------------------------------------------------------- */
@@ -132,86 +148,64 @@ export class Booth {
   /** Say one line: subtitle, audio, mouth, expression. Resolves when it finishes. */
   async say(line) {
     if (!line || !line.text) return;
-    this.stopThinking();
+    this.face.setThinking(false);
     this.voiceIn?.disarm();
     $('caption').textContent = line.text;
     $('caption').classList.add('on');
-    if (line.warning) this.toast(line.warning);
+    // Backend fallbacks are operator diagnostics, not dialogue. Putting an account
+    // warning over the character's face breaks the performance for the visitor.
+    if (line.warning) console.warn(`[aniwe] ${line.warning}`);
     await this.voiceOut.say(line);
-  }
-
-  /** Fill the wait with this host's own words. The one real dead spot in a session.
-   *
-   * Spoken as well as shown. These lines were subtitles only, which meant the booth
-   * fell silent for precisely the stretch where the wait is longest — a face with
-   * words under it and no voice behind them reads as a machine that has hung.
-   */
-  startThinking() {
-    this.face.setThinking(true);
-    const pool = this.thinkingLines.length
-      ? this.thinkingLines
-      : [{ text: 'One moment…', speech: 'One moment.' }];
-    let index = Math.floor(Math.random() * pool.length);
-    const show = () => {
-      const said = pool[index % pool.length];
-      // Caption keeps the character's spelling; the voice gets the respelling. "…mm"
-      // reads right and speaks as "m m".
-      $('caption').textContent = said.text;
-      $('caption').classList.add('on', 'muted');
-      this.voiceOut.mutter(said.speech || said.text);
-      index++;
-    };
-    show();
-    clearInterval(this.thinkingTimer);
-    // Long enough for the line to be spoken and land before the next one starts.
-    this.thinkingTimer = setInterval(show, 4200);
-  }
-
-  stopThinking() {
-    clearInterval(this.thinkingTimer);
-    this.thinkingTimer = 0;
-    // The answer is ready — cut the muttering off wherever it got to, rather than
-    // letting the host talk over itself.
-    this.voiceOut.hush();
-    $('caption').classList.remove('muted');
-    this.face.setThinking(false);
   }
 
   /* --- Session ------------------------------------------------------------- */
 
-  async start() {
+  setStartButtons(disabled, activeMode = '') {
+    for (const [mode, id] of [['camera', 'autoStartBtn'], ['upload', 'uploadStartBtn']]) {
+      $(id).disabled = disabled;
+      $(id).textContent = disabled && mode === activeMode
+        ? 'Starting…'
+        : (mode === 'camera' ? 'Automatic camera' : 'Upload a photo');
+    }
+  }
+
+  async start(mode) {
     if (this.busy) return;
     this.busy = true;
-    $('startBtn').disabled = true;
+    this.captureMode = mode === 'upload' ? 'upload' : 'camera';
+    this.initialCaptureStarted = false;
+    this.setStartButtons(true, this.captureMode);
+    $('diag').textContent = 'Bringing your host in…';
 
     // The click that starts the booth is also the user gesture the browser needs
     // before it will let us open a mic or play audio. There is no second chance at
     // it, so both get set up here.
-    this.voiceOut.ensureContext();
-    this.followPointer();
-    if (!this.voiceIn) {
-      this.voiceIn = new VoiceIn({
-        onUtterance: (blob) => this.submit({ blob }),
-        onLevel: () => {},
-        onState: (state) => this.setMic(state),
-      });
-      try {
-        await this.voiceIn.init();
-      } catch {
-        this.voiceIn = null;
-        this.setMic('off');
-        this.enableTyping('No microphone — type to the host instead.');
-      }
-    }
-
     try {
+      this.voiceOut.ensureContext();
+      this.followPointer();
+      let microphoneReady = Promise.resolve();
+      if (!this.voiceIn) {
+        this.voiceIn = new VoiceIn({
+          onUtterance: (blob) => this.submit({ blob }),
+          onLevel: (level) => this.setMicLevel(level),
+          onState: (state) => this.setMic(state),
+        });
+        // Do not hold the opening line behind the browser's microphone permission
+        // dialog. Initialise both in parallel, then wait for the mic before listening.
+        microphoneReady = this.voiceIn.init().catch(() => {
+          this.voiceIn = null;
+          this.setMic('off');
+          this.enableTyping('No microphone — type to the host instead.');
+        });
+      }
       const data = await this.post('start');
       this.adopt(data);
       await this.say(data.say);
-      this.afterTurn(data);
+      await microphoneReady;
+      await this.afterTurn(data);
     } catch (error) {
-      this.toast(error.message, true);
-      $('startBtn').disabled = false;
+      this.operatorError(error, 'Could not start — operator check needed.');
+      this.setStartButtons(false);
       $('shell').classList.remove('live');
     } finally {
       this.busy = false;
@@ -242,7 +236,11 @@ export class Booth {
   adopt(data) {
     this.session = data.session;
     this.stage = data.stage;
-    this.thinkingLines = data.thinking_lines || [];
+    this.personaId = data.persona.id;
+    this.photoRetries = 0;
+    this.photoSource = null;
+    this.initialCaptureStarted = false;
+    $('shootBtn').hidden = false;
     // Each host gets its own browser voice. This is what plays whenever ElevenLabs
     // is unavailable, which at the moment is every line.
     this.voiceOut.setVoice(data.voice);
@@ -260,6 +258,7 @@ export class Booth {
   async restart() {
     if (this.busy) return;
     this.busy = true;
+    this.setPanel('none');
     this.closeCamera();
     this.voiceOut.stop();
     this.voiceIn?.disarm();
@@ -267,9 +266,9 @@ export class Booth {
       const data = await this.post('restart');
       this.adopt(data);
       await this.say(data.say);
-      this.afterTurn(data);
+      await this.afterTurn(data);
     } catch (error) {
-      this.toast(error.message, true);
+      this.operatorError(error, 'Next person needs an operator retry.');
     } finally {
       this.busy = false;
     }
@@ -285,9 +284,20 @@ export class Booth {
       this.stage = data.stage;
       this.setPanel('none');
       await this.say(data.say);
-      this.finish(data.sign_off);
+      // "End demo" genuinely returns to the start screen and releases the devices.
+      // The old path only showed a farewell while leaving the microphone open.
+      this.voiceIn?.close();
+      this.voiceIn = null;
+      this.session = '';
+      this.setMic('idle');
+      $('scores').classList.remove('on');
+      $('shell').classList.remove('rated', 'live');
+      $('caption').classList.remove('on');
+      this.captureMode = '';
+      this.setStartButtons(false);
+      this.health();
     } catch (error) {
-      this.toast(error.message, true);
+      this.operatorError(error, 'End demo needs an operator retry.');
     }
   }
 
@@ -304,7 +314,14 @@ export class Booth {
     if (this.busy) return;
     this.busy = true;
     this.voiceIn?.disarm();
-    this.startThinking();
+    // Wait for the transcript before the character speaks. The status is visual only;
+    // canned dialogue here would make it look as if the booth answered without listening.
+    this.setMic('thinking');
+    this.face.setThinking(true);
+    $('caption').textContent = blob
+      ? 'Got your voice — transcribing exactly what I heard…'
+      : 'Reading your message…';
+    $('caption').classList.add('on', 'muted');
     const form = new FormData();
     if (blob) form.append('audio', blob, 'utterance.webm');
     if (text) {
@@ -313,9 +330,12 @@ export class Booth {
     }
     try {
       const data = await this.post('listen', form);
-      this.stopThinking();
+      this.face.setThinking(false);
+      $('caption').classList.remove('muted');
       if (data.intent === 'silence') {
         // Whisper heard nothing intelligible. Normal in a hall; not worth a reply.
+        $('caption').textContent = 'I did not catch words that time — please say it again.';
+        $('caption').classList.add('on', 'muted');
         this.voiceIn?.arm();
         return;
       }
@@ -323,10 +343,11 @@ export class Booth {
       if (data.restarted) this.adopt(data);
       await this.say(data.say);
       if (data.then) await this.say(data.then);
-      this.afterTurn(data);
+      await this.afterTurn(data);
     } catch (error) {
-      this.stopThinking();
-      this.toast(error.message, true);
+      this.face.setThinking(false);
+      $('caption').classList.remove('muted');
+      this.operatorError(error, 'Listening needs an operator retry.');
       this.voiceIn?.arm();
     } finally {
       this.busy = false;
@@ -334,10 +355,8 @@ export class Booth {
   }
 
   addHeard(text) {
-    $('heard').textContent = `“${text}”`;
+    $('heard').textContent = `I heard you say: “${text}”`;
     $('heard').classList.add('on');
-    clearTimeout(this._heardTimer);
-    this._heardTimer = setTimeout(() => $('heard').classList.remove('on'), 5200);
   }
 
   /** Where the session goes after a line has been said. */
@@ -350,6 +369,7 @@ export class Booth {
       // it — announcing a shot and then presenting a viewfinder instead is the booth
       // losing its place. With no camera at all, the upload button is the way through
       // and openCamera has already said so.
+      if (this.captureMode === 'upload') return this.showUploadPanel();
       if (!this.cameraStream) await this.openCamera();
       if (this.cameraStream) return this.takeTheShot();
       return;
@@ -363,18 +383,23 @@ export class Booth {
     if (data.scores) return this.reveal(data.scores);
     if (this.stage === 'closing') {
       this.finish(data.sign_off);
-      // Roll straight into the next visitor. A booth that needs an operator to
-      // press something between people stops being self-running at exactly the
-      // moment there is a queue.
-      await sleep(6000);
-      if (this.stage === 'closing') this.restart();
+      // Hold here for the operator. The score and goodbye remain on screen until
+      // "Start next person" is pressed, so a new host never appears while the last
+      // visitor is still collecting their things.
       return;
     }
     // The camera comes up as soon as the host starts talking to them, not at the
     // moment of the shot. The visitor can see themselves for the whole conversation,
     // which is what lets the picture be taken without a countdown and still be
     // something they watched happen.
-    if (this.stage === 'photo' && !this.cameraStream) await this.openCamera();
+    if (this.stage === 'photo') {
+      if (this.captureMode === 'upload') return this.showUploadPanel();
+      const cameraReady = this.cameraStream ? Boolean($('cam').videoWidth) : await this.openCamera();
+      if (cameraReady && !this.initialCaptureStarted) {
+        this.initialCaptureStarted = true;
+        return this.automaticCapture();
+      }
+    }
     this.voiceIn?.arm();
   }
 
@@ -392,7 +417,7 @@ export class Booth {
       this.stage = data.stage;
       this.voiceIn?.arm();
     } catch (error) {
-      this.toast(error.message, true);
+      this.operatorError(error, 'Verdict needs an operator retry.');
       this.voiceIn?.arm();
     }
   }
@@ -415,19 +440,20 @@ export class Booth {
         `<span class="rowWhy">${row.reason}</span>`;
       $('scoreRows').appendChild(item);
     }
-    $('scoreMeta').textContent = scores.repaired && scores.repaired.length
-      ? `${scores.repaired.length} field(s) filled in by the app`
-      : (scores.model || '');
+    $('scoreMeta').textContent = '';
+    if (scores.repaired?.length) console.warn('[aniwe] repaired score fields', scores.repaired);
+    if (scores.model) console.info(`[aniwe] vision model: ${scores.model}`);
   }
 
   /* --- The camera ---------------------------------------------------------- */
 
   async openCamera() {
     this.setPanel('camera');
+    $('shootBtn').hidden = false;
     $('shootBtn').disabled = false;
     $('countdown').textContent = '';
     const video = $('cam');
-    if (this.cameraStream) return;
+    if (this.cameraStream) return Boolean(video.videoWidth);
     try {
       this.cameraStream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -437,43 +463,74 @@ export class Booth {
       // play() resolving does not mean a frame has arrived. The shot can now follow
       // the host's line within a second of this, and drawImage on a video with no
       // frame yet writes a black rectangle that the model then tries to rate.
-      if (!video.videoWidth) {
-        await new Promise((resolve) => {
-          const done = () => resolve();
-          video.addEventListener('loadeddata', done, { once: true });
-          setTimeout(done, 1500);
-        });
+      // Some webcams need several seconds after permission before the first frame.
+      // Do not mark automatic capture as complete until a drawable frame exists.
+      const frameDeadline = performance.now() + 6000;
+      while ((!video.videoWidth || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA)
+             && performance.now() < frameDeadline) {
+        await sleep(100);
       }
-      $('camNote').textContent = 'The camera is live — the host will take the shot.';
+      if (!video.videoWidth || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+        this.closeCamera();
+        this.showUploadPanel('The camera did not produce a frame. Upload a photo instead.');
+        this.toast('Camera started but no picture arrived.', true);
+        return false;
+      }
+      $('camNote').textContent = 'Camera ready — the host takes the photo automatically.';
       // The host looks at the camera panel rather than through the visitor. Small
       // thing; it is what makes the face feel like it is in the room.
       this.face.lookAt(0.55, 0.15);
       this.voiceIn?.arm();
+      return true;
     } catch (error) {
-      $('camNote').textContent = 'No camera here — upload a photo instead.';
-      $('cam').classList.add('hidden');
+      this.showUploadPanel('No camera here — upload a photo instead.');
       this.toast('Camera unavailable — the upload button still works.');
       this.voiceIn?.arm();
+      return false;
     }
+  }
+
+  showUploadPanel(message = 'Choose the cosplay photo you want the host to assess.') {
+    this.captureMode = 'upload';
+    this.closeCamera();
+    this.setPanel('camera');
+    $('cam').classList.add('hidden');
+    $('shootBtn').hidden = true;
+    $('uploadBtn').hidden = false;
+    $('camNote').textContent = message;
+    this.voiceIn?.disarm();
   }
 
   closeCamera() {
     this.cameraStream?.getTracks().forEach((track) => track.stop());
     this.cameraStream = null;
     $('cam').srcObject = null;
-    $('cam').classList.remove('hidden');
+    if (this.captureMode !== 'upload') $('cam').classList.remove('hidden');
   }
 
-  /** Take the picture.
-   *
-   * There is no 3-2-1 any more. The host says it is taking the shot and then takes it,
-   * the way a person with a camera does — counting down turns a conversation back into
-   * a procedure, and the visitor spends the last three seconds braced instead of
-   * looking like themselves.
-   *
-   * What stays is the announcement: the host's own line, a lamp on the preview, the
-   * shutter sound and the flash. Nobody gets photographed without knowing.
-   */
+  async automaticCapture() {
+    const video = $('cam');
+    // A decoded frame is not necessarily painted yet. Two animation frames ensure
+    // the visitor sees the live preview before the countdown begins.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    $('countdown').classList.add('cue');
+    for (const number of [3, 2, 1]) {
+      if (!this.cameraStream || !video.videoWidth) {
+        this.initialCaptureStarted = false;
+        $('countdown').classList.remove('cue');
+        $('countdown').textContent = '';
+        return;
+      }
+      $('countdown').textContent = String(number);
+      await sleep(1000);
+    }
+    $('countdown').classList.remove('cue');
+    $('countdown').textContent = '';
+    return this.takeTheShot();
+  }
+
+  /** Capture the current camera frame after either the automatic countdown or the
+   * operator's manual button. */
   async takeTheShot() {
     if (!this.cameraStream) return $('fileInput').click();
     $('shootBtn').disabled = true;
@@ -497,17 +554,38 @@ export class Booth {
     const canvas = document.createElement('canvas');
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
-    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    const context = canvas.getContext('2d');
+    if (!context) {
+      $('shootBtn').hidden = false;
+      $('shootBtn').disabled = false;
+      this.initialCaptureStarted = false;
+      this.toast('Camera needs an operator retry.', true);
+      return;
+    }
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
     this.shutter();
     $('flash').classList.add('go');
     setTimeout(() => $('flash').classList.remove('go'), 320);
     canvas.toBlob((blob) => {
+      if (!blob) {
+        $('shootBtn').hidden = false;
+        $('shootBtn').disabled = false;
+        this.voiceIn?.arm();
+        return;
+      }
+      this.photoSource = 'camera';
       this.closeCamera();
-      this.analyze(blob);
+      void this.analyze(blob);
     }, 'image/jpeg', 0.92);
   }
 
   useFile(file) {
+    // An uploaded photo is an explicit alternative to the webcam. Remember that
+    // choice through validation/model retries so the webcam never springs back open.
+    this.photoSource = 'upload';
+    this.captureMode = 'upload';
+    this.voiceIn?.disarm();
+    this.closeCamera();
     // Re-encode through a canvas: phone photos are routinely 4000px and 6MB, and
     // vision._optimize_image would shrink it anyway — better to not upload it twice.
     const image = new Image();
@@ -516,37 +594,83 @@ export class Booth {
       const canvas = document.createElement('canvas');
       canvas.width = Math.round(image.width * scale);
       canvas.height = Math.round(image.height * scale);
-      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+      const context = canvas.getContext('2d');
+      if (!context) {
+        URL.revokeObjectURL(image.src);
+        this.toast('That file needs an operator retry.', true);
+        this.voiceIn?.arm();
+        return;
+      }
+      // JPEG has no transparency. Give transparent PNG/WebP uploads a white
+      // background instead of silently turning empty pixels black.
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(image.src);
       this.shutter();
       canvas.toBlob((blob) => {
+        if (!blob) {
+          this.toast('That file needs an operator retry.', true);
+          this.voiceIn?.arm();
+          return;
+        }
         this.closeCamera();
-        this.analyze(blob);
+        void this.analyze(blob);
       }, 'image/jpeg', 0.92);
     };
-    image.onerror = () => this.toast('Could not read that image.', true);
+    image.onerror = () => {
+      this.toast('Could not read that image.', true);
+      this.voiceIn?.arm();
+    };
     image.src = URL.createObjectURL(file);
   }
 
   async analyze(blob) {
-    if (!blob) return;
+    if (!blob || this.analyzing) return;
+    this.analyzing = true;
     this.setPanel('none');
     this.voiceIn?.disarm();
-    this.startThinking();
+    this.setMic('thinking');
+    this.face.setThinking(true);
+    $('caption').textContent = 'Checking the photo…';
+    $('caption').classList.add('on', 'muted');
     const form = new FormData();
     form.append('image', blob, 'photo.jpg');
     try {
       const data = await this.post('analyze', form, 180000);
-      this.stopThinking();
+      this.face.setThinking(false);
+      $('caption').classList.remove('muted');
       if (data.error && !data.say) throw new Error(data.error);
       this.stage = data.stage;
+      if (data.operator_code) console.warn(`[aniwe] ${data.operator_code}`, data.operator_detail || '');
       await this.say(data.say);
+      if (data.retry_photo) {
+        if (this.photoSource === 'upload') {
+          return this.showUploadPanel('That upload could not be rated — choose another photo.');
+        }
+        await this.openCamera();
+        if (data.operator_code?.startsWith('photo_') && this.photoRetries < 1) {
+          this.photoRetries += 1;
+          return this.takeTheShot();
+        }
+        $('shootBtn').hidden = false;
+        $('shootBtn').disabled = false;
+        return;
+      }
+      this.photoRetries = 0;
       this.voiceIn?.arm();
     } catch (error) {
-      this.stopThinking();
-      this.toast(error.message, true);
+      this.face.setThinking(false);
+      $('caption').classList.remove('muted');
+      this.operatorError(error, 'Photo check needs an operator retry.');
       this.setPanel('camera');
-      this.openCamera();
+      if (this.photoSource === 'upload') {
+        this.showUploadPanel('The upload check failed — choose the photo again.');
+      } else {
+        await this.openCamera();
+      }
+    } finally {
+      this.analyzing = false;
     }
   }
 

@@ -23,6 +23,7 @@ import base64
 import contextlib
 import io
 import os
+import re
 import time
 import uuid
 import wave
@@ -30,6 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from PIL import Image, ImageStat, UnidentifiedImageError
 from starlette.applications import Starlette
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.requests import Request
@@ -56,19 +58,26 @@ load_local_secrets()
 # the lap of honour, not a second act. Four rounds read as a booth that will not let
 # you go — which costs you the people still waiting. Override with ANIWE_EXCHANGES
 # when nobody is queuing and a longer demo is the goal.
-MAX_EXCHANGES = max(1, int(os.getenv("ANIWE_EXCHANGES", "1") or 1))
+MAX_EXCHANGES = max(2, int(os.getenv("ANIWE_EXCHANGES", "2") or 2))
+# A visitor who is actively asking questions may continue, but a forgotten open mic
+# must never turn one booth session into an endless model loop.
+_MAX_EXTENDED_EXCHANGES = max(
+    MAX_EXCHANGES, int(os.getenv("ANIWE_MAX_EXCHANGES", "5") or 5)
+)
 
 # Warm-up rounds before the host stops asking and simply takes the picture.
 #
 # Counts the host's own lines, and the greeting is one of them: hello, an opener, a
 # follow-up, then the shot. Three is a friendly hello — the fourth question is a queue
 # not moving, and a visitor who came for a score waiting on an interview.
-_MAX_WARMUP = max(0, int(os.getenv("ANIWE_WARMUP", "3") or 3))
+_MAX_WARMUP = max(0, int(os.getenv("ANIWE_WARMUP", "1") or 1))
 
 # A booth is one visitor at a time, but a stale tab must not be able to drive the
 # session the person in front of you is using. So sessions are keyed, and old ones
 # are dropped rather than kept forever.
 _MAX_SESSIONS = 8
+_MAX_IMAGE_BYTES = 12 * 1024 * 1024
+_MIN_IMAGE_SIDE = 240
 
 
 @dataclass
@@ -139,6 +148,36 @@ def _audio_seconds(audio: bytes, audio_format: str) -> float:
         return 0.0
 
 
+def _photo_problem(image_bytes: bytes) -> str:
+    """Return an operator-safe reason when a camera frame cannot be judged.
+
+    This runs before any paid vision call. A black first webcam frame, a corrupt
+    upload, or a huge phone photo should produce a friendly retake instead of wasting
+    credit or sending malformed data deep enough to crash the analysis path.
+    """
+    if not image_bytes:
+        return "empty"
+    if len(image_bytes) > _MAX_IMAGE_BYTES:
+        return "too_large"
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as image:
+            image.verify()
+        with Image.open(io.BytesIO(image_bytes)) as image:
+            image = image.convert("L")
+            if min(image.size) < _MIN_IMAGE_SIDE:
+                return "too_small"
+            sample = image.copy()
+            sample.thumbnail((96, 96))
+            stats = ImageStat.Stat(sample)
+            mean = stats.mean[0]
+            spread = stats.stddev[0]
+            if mean < 8 or mean > 248 or spread < 3:
+                return "blank"
+    except (UnidentifiedImageError, OSError, ValueError):
+        return "invalid"
+    return ""
+
+
 def _speak(booth: Booth, text: str, emotion: str | None = None) -> dict[str, Any]:
     """Render one host line: audio if we can get it, plus mouth and expression.
 
@@ -155,6 +194,8 @@ def _speak(booth: Booth, text: str, emotion: str | None = None) -> dict[str, Any
 
     audio_b64, audio_format, measured, warning = "", "", 0.0, None
     try:
+        # Every line, including the greeting, uses the configured paid voice first.
+        # Browser speech remains an emergency fallback only when ElevenLabs fails.
         audio, provider, warning = tts.speak(text, booth.persona, booth.cast.rng)
     except Exception as exc:  # a voice backend must never take the booth down
         audio, provider, warning = None, "browser", f"Voice error: {exc}"
@@ -165,10 +206,9 @@ def _speak(booth: Booth, text: str, emotion: str | None = None) -> dict[str, Any
 
     return {
         "text": clean,
-        # What the browser voice should pronounce, which is not what the caption shows:
-        # "Hmph" reads right and speaks as "h m p h". Only differs when a respelling
-        # applies, and the caption always keeps the original.
-        "speech": tts.speakable(clean),
+        # One canonical string for screen and speech. Hidden respellings made the
+        # subtitle disagree with what visitors heard.
+        "speech": clean,
         "emotion": mood,
         "visemes": visemes.as_payload(clean),
         "audio": audio_b64,
@@ -198,21 +238,12 @@ def _cast_payload(booth: Booth) -> dict[str, Any]:
             "energy": booth.persona.energy,
         },
         "face": faces.payload(booth.face),
-        # How this host should sound when the browser is doing the talking. Sent once
-        # per session rather than per line, because the thinking lines are spoken by
-        # the browser too and they never go through `_speak`.
+        # How this host should sound when the browser is doing the talking.
         "voice": {
             "rate": booth.persona.speech_rate,
             "pitch": booth.persona.speech_pitch,
             "prefer": list(booth.persona.browser_voices),
         },
-        # Shown and spoken, so each one needs both forms — same split as a real line.
-        # "…mm" and "Hmm" are exactly the spellings SAPI reads out letter by letter,
-        # and thinking lines are full of them.
-        "thinking_lines": [
-            {"text": line, "speech": tts.speakable(line)}
-            for line in (booth.persona.thinking_lines or booth.persona.catchphrases)
-        ],
         "exchanges_left": max(0, MAX_EXCHANGES - booth.exchanges),
         "transcript": booth.transcript,
     }
@@ -261,7 +292,8 @@ async def start(request: Request) -> JSONResponse:
     booth = _new_booth()
     booth.stage = "greeting"
     say = await asyncio.to_thread(
-        _speak, booth, booth.cast.greeting, faces.emotion_for(booth.cast.greeting, booth.face)
+        _speak, booth, booth.cast.greeting,
+        faces.emotion_for(booth.cast.greeting, booth.face),
     )
     booth.stage = "photo"
     return JSONResponse({**_cast_payload(booth), "say": say, "seed": booth.cast.seed})
@@ -417,7 +449,7 @@ async def _photo_stage(booth: Booth, text: str, intent: str) -> dict[str, Any]:
 
 
 async def analyze(request: Request) -> JSONResponse:
-    """The photo arrives — from the live camera or an upload — and gets rated."""
+    """Analyse one photo completely, then return the character guess."""
     try:
         booth = _booth_from(request)
     except LookupError:
@@ -432,6 +464,15 @@ async def analyze(request: Request) -> JSONResponse:
     note = str(form.get("note") or "").strip()
 
     async with booth.lock:
+        problem = _photo_problem(image_bytes)
+        if problem:
+            say = await asyncio.to_thread(
+                _speak, booth, "That picture no enter well. Abeg, choose another one.",
+                "surprised",
+            )
+            booth.stage = "photo"
+            return JSONResponse({"say": say, "stage": booth.stage, "retry_photo": True,
+                                 "operator_code": f"photo_{problem}"})
         booth.photo = (image_bytes, mime)
         try:
             result = await asyncio.to_thread(
@@ -439,32 +480,25 @@ async def analyze(request: Request) -> JSONResponse:
                 booth.persona, booth.cast.mood, booth.cast.quirk,
             )
         except Exception as exc:
-            # The visitor is standing there. Say something in character rather than
-            # showing them a traceback, and stay on this stage so they can retry.
             say = await asyncio.to_thread(
-                _speak, booth,
-                "Ah — something went wrong on my end looking at that. "
-                "Give me one more try?", "thinking",
+                _speak, booth, "The picture check jam small wahala. Abeg, try again.",
+                "surprised",
             )
-            return JSONResponse(
-                {"error": str(exc), "say": say, "stage": booth.stage}, status_code=502
-            )
+            booth.stage = "photo"
+            return JSONResponse({"say": say, "stage": booth.stage, "retry_photo": True,
+                                 "operator_code": "analysis_unavailable",
+                                 "operator_detail": str(exc)[:240]})
 
         booth.result = result
         guess = result["character_guess"]
         booth.stage = "confirm"
         reveal = lines.reveal(
-            booth.cast, guess,
-            lines.overall_score(result["ratings"]),
+            booth.cast, guess, lines.overall_score(result["ratings"]),
             result.get("spoken_response", ""),
         )
         say = await asyncio.to_thread(_speak, booth, reveal, "surprised")
-        return JSONResponse({
-            "say": say,
-            "stage": booth.stage,
-            "guess": guess,
-            "vague": vision.is_vague_guess(guess),
-        })
+        return JSONResponse({"say": say, "stage": booth.stage, "guess": guess,
+                             "vague": vision.is_vague_guess(guess)})
 
 
 async def _confirm_stage(booth: Booth, text: str, intent: str) -> dict[str, Any]:
@@ -546,6 +580,11 @@ async def verdict(request: Request) -> JSONResponse:
 async def _chat_stage(booth: Booth, text: str) -> dict[str, Any]:
     _hear(booth, text)
     booth.exchanges += 1
+    wants_more = _wants_to_continue(text)
+    should_close = (
+        booth.exchanges >= _MAX_EXTENDED_EXCHANGES
+        or (booth.exchanges >= MAX_EXCHANGES and not wants_more)
+    )
     try:
         reply = await asyncio.to_thread(
             vision.converse,
@@ -553,11 +592,11 @@ async def _chat_stage(booth: Booth, text: str) -> dict[str, Any]:
             booth.persona, booth.cast.mood, booth.cast.quirk,
             booth.character or "your character",
             lines.overall_score(booth.result["ratings"]) if booth.result else 0,
-            booth.exchanges >= MAX_EXCHANGES,
+            should_close,
         )
     except Exception as exc:
         say = await asyncio.to_thread(
-            _speak, booth, "Hm — I lost my train of thought there. Say that again?", "thinking"
+            _speak, booth, "I missed that. Please say it again.", "listening"
         )
         return {"heard": text, "intent": "chat", "say": say, "stage": booth.stage,
                 "warning": str(exc)}
@@ -566,7 +605,7 @@ async def _chat_stage(booth: Booth, text: str) -> dict[str, Any]:
     payload = {"heard": text, "intent": "chat", "say": say, "stage": booth.stage,
                "exchanges_left": max(0, MAX_EXCHANGES - booth.exchanges)}
 
-    if booth.exchanges >= MAX_EXCHANGES:
+    if should_close:
         booth.stage = "closing"
         payload["stage"] = booth.stage
         payload["sign_off"] = lines.sign_off(booth.cast)
@@ -574,6 +613,19 @@ async def _chat_stage(booth: Booth, text: str) -> dict[str, Any]:
             _speak, booth, lines.closing(booth.cast), "tender"
         )
     return payload
+
+
+def _wants_to_continue(text: str) -> bool:
+    """True when the visitor clearly invites another conversational turn."""
+    lowered = re.sub(r"\s+", " ", text.lower()).strip()
+    if "?" in text:
+        return True
+    invitations = (
+        "tell me more", "keep going", "continue", "what do you think",
+        "what about", "how about", "which anime", "your favourite",
+        "your favorite", "another question", "let us talk", "let's talk",
+    )
+    return any(phrase in lowered for phrase in invitations)
 
 
 async def _wrap_up(booth: Booth, text: str) -> dict[str, Any]:

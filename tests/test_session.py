@@ -36,6 +36,23 @@ def test_same_seed_reproduces_the_whole_cast():
     )
 
 
+def test_a_returning_host_gets_a_different_greeting():
+    """Obi appears every other visitor; his entrance must not feel prerecorded."""
+    session._last_greeting_by_persona.clear()
+    first = new_session(forced_id="obi", remember=True).greeting
+    second = new_session(forced_id="obi", remember=True).greeting
+    assert first != second
+
+
+@pytest.mark.parametrize("persona", ROSTER, ids=lambda p: p.id)
+def test_every_opening_introduces_aniwe_and_the_host(persona):
+    for greeting in persona.greeting_pool:
+        lowered = greeting.lower()
+        assert "aniwe" in lowered
+        assert persona.name.lower() in lowered
+        assert "?" not in greeting
+
+
 def test_same_seed_reproduces_the_dialogue_too():
     """Bug 1: lines.py used the global `random`, so a replayed seed gave the same
     host saying different lines. That is not a reproduction."""
@@ -43,7 +60,6 @@ def test_same_seed_reproduces_the_dialogue_too():
 
     a = new_session(seed=99)
     b = new_session(seed=99)
-    assert [lines.thinking(a) for _ in range(5)] == [lines.thinking(b) for _ in range(5)]
     assert lines.closing(a) == lines.closing(b)
 
 

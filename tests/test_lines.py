@@ -2,9 +2,24 @@
 
 import pytest
 
-from aniwe.lines import camera_ready, overall_score, rank, rating_speech, reveal
+from aniwe.lines import (
+    camera_ready,
+    closing,
+    overall_score,
+    rank,
+    rating_speech,
+    reveal,
+    soft_banter,
+)
 from aniwe.personas import RATING_CATEGORIES
 from aniwe.session import new_session
+
+
+def test_a_host_does_not_repeat_a_catchphrase_within_one_conversation():
+    cast = new_session(forced_id="obi", seed=7)
+    samples = [closing(cast) for _ in range(len(cast.persona.catchphrases))]
+    openings = [sample.split(" Thank you", 1)[0] for sample in samples]
+    assert len(set(openings)) == len(openings)
 
 
 @pytest.mark.parametrize(
@@ -58,15 +73,24 @@ def test_rating_speech_does_not_repeat_a_category_when_all_scores_tie():
         cast, 70, ratings, dict.fromkeys(RATING_CATEGORIES, "reason"),
         "nice", "keep going", "how long?",
     )
-    assert speech.count("Strongest") == 1
-    assert "Weakest" not in speech
+    assert speech.count("Wetin I like pass") == 1
+    assert "still need small work" not in speech
+
+
+@pytest.mark.parametrize("score", [0, 20, 40, 59])
+def test_low_score_banter_roasts_the_outfit_not_the_visitor(score):
+    cast = new_session(forced_id="obi", seed=score + 1)
+    said = soft_banter(cast, score).lower()
+    assert any(word in said for word in ("outfit", "costume", "vision"))
+    assert not any(word in said for word in ("ugly", "terrible", "embarrassing", "you failed"))
 
 
 def test_reveal_uses_the_models_own_line_when_there_is_one():
     cast = new_session(forced_id="obi", seed=1)
     spoken = reveal(cast, "Nezuko (Demon Slayer)", 88, "Omo, look at this!")
     assert spoken.startswith("Omo, look at this!")
-    assert "Nezuko (Demon Slayer)" in spoken and "88" in spoken
+    assert "Nezuko (Demon Slayer)" in spoken
+    assert "88" not in spoken
 
 
 def test_reveal_falls_back_to_a_catchphrase_when_the_model_said_nothing():

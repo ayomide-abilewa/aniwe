@@ -9,9 +9,21 @@ Offline by design — these read a transcript and nothing more, so no model, no
 camera, no key.
 """
 
-import pytest
+import io
 
-from aniwe.server import _MAX_WARMUP, Booth, _host_asked_a_question, _warmup_turns
+import pytest
+from PIL import Image
+
+from aniwe import tts
+from aniwe.server import (
+    _MAX_WARMUP,
+    Booth,
+    _host_asked_a_question,
+    _photo_problem,
+    _speak,
+    _wants_to_continue,
+    _warmup_turns,
+)
 from aniwe.session import new_session
 
 
@@ -25,6 +37,58 @@ def booth(*said: tuple[str, str]) -> Booth:
 
 def host(text: str) -> tuple[str, str]:
     return (new_session(forced_id="obi", seed=1).persona.name, text)
+
+
+def jpeg(colour: tuple[int, int, int], size: tuple[int, int] = (640, 480)) -> bytes:
+    output = io.BytesIO()
+    image = Image.new("RGB", size, colour)
+    # Give valid test frames enough visual variance to avoid the blank-frame guard.
+    if colour not in ((0, 0, 0), (255, 255, 255)):
+        for x in range(0, size[0], 40):
+            image.paste((min(255, colour[0] + x % 80), colour[1], colour[2]),
+                        (x, 0, min(size[0], x + 20), size[1]))
+    image.save(output, format="JPEG")
+    return output.getvalue()
+
+
+def test_caption_and_browser_speech_use_the_exact_same_words(monkeypatch):
+    monkeypatch.setattr(tts, "speak", lambda *_args, **_kwargs: (None, "browser", None))
+    line = _speak(booth(), "Omo, that cosplay is sugoi!")
+    assert line["text"] == line["speech"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["What anime do you like?", "Tell me more", "Keep going abeg", "Let's talk anime"],
+)
+def test_clear_engagement_keeps_the_optional_chat_open(text):
+    assert _wants_to_continue(text)
+
+
+@pytest.mark.parametrize("text", ["I made the wig myself.", "Thank you", "That was fun."])
+def test_plain_answers_allow_a_short_session_to_end(text):
+    assert not _wants_to_continue(text)
+
+
+# --- camera frame safety ---------------------------------------------------
+
+
+@pytest.mark.parametrize("payload", [b"", b"not an image", b"\x00" * 200])
+def test_broken_camera_frames_are_rejected_before_vision(payload):
+    assert _photo_problem(payload)
+
+
+@pytest.mark.parametrize("colour", [(0, 0, 0), (255, 255, 255)])
+def test_blank_camera_frames_are_rejected(colour):
+    assert _photo_problem(jpeg(colour)) == "blank"
+
+
+def test_tiny_image_is_rejected():
+    assert _photo_problem(jpeg((80, 90, 100), (120, 120))) == "too_small"
+
+
+def test_normal_camera_frame_reaches_vision():
+    assert _photo_problem(jpeg((80, 90, 100))) == ""
 
 
 # --- did the host just ask something? ---------------------------------------
@@ -105,11 +169,10 @@ def test_the_budget_is_not_reached_early():
     assert _warmup_turns(said) < _MAX_WARMUP
 
 
-def test_the_budget_leaves_room_for_a_hello_and_a_question():
-    # Three is a friendly hello; the fourth question is an interview. One line has to
-    # be the greeting and at least one a real question, so anything under two would
-    # mean the host says hello and immediately fires the shutter.
-    assert _MAX_WARMUP >= 2
+def test_laptop_demo_takes_the_photo_after_the_first_answer():
+    # The greeting is the opener. Once the visitor answers, the host lands the line
+    # and takes the picture automatically instead of conducting an interview.
+    assert _MAX_WARMUP == 1
 
 
 @pytest.mark.parametrize("spoken", [0, 1, 5, 40])

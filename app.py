@@ -53,7 +53,7 @@ def overall_score(ratings: dict[str, int]) -> int:
 
 
 def play_browser_speech(text: str, persona) -> None:
-    """Last-resort voice, used when wifi dies. Still varies per host: ten characters
+    """Last-resort voice, used when wifi dies. Still varies per host: two characters
     sharing one flat browser voice is what makes a booth feel like filling in a form."""
     encoded = json.dumps(text)
     components.html(
@@ -238,7 +238,7 @@ with interaction:
             else:
                 try:
                     sfx.play_shutter()
-                    with st.spinner(lines.thinking(cast, "studying the photo")):
+                    with st.spinner("Checking the photo…"):
                         image_bytes = image.getvalue()
                         result = vision.analyze_cosplay(
                             image_bytes,
@@ -298,7 +298,7 @@ with interaction:
                 st.session_state.confirmed_character = character
                 if not is_right:
                     try:
-                        with st.spinner(lines.thinking(cast, f"re-checking against {character}")):
+                        with st.spinner("Re-checking the costume…"):
                             st.session_state.result = vision.analyze_cosplay(
                                 st.session_state.cosplay_image,
                                 st.session_state.cosplay_mime,
@@ -340,7 +340,7 @@ with interaction:
             y="score",
             horizontal=True,
         )
-        st.write(f"⭐ **What stood out:** {result['compliment']}")
+        st.write(f"⭐ **Wetin I like pass:** {result['compliment']}")
         st.write(f"⚡ **How to power up:** {result['suggestion']}")
 
         # One tight line per category. The old version gave every score its own
@@ -388,7 +388,7 @@ with interaction:
             st.session_state.messages.append((VISITOR_NAME, reply.strip()))
             st.session_state.exchanges += 1
             try:
-                with st.spinner(lines.thinking(cast)):
+                with st.spinner("Preparing a response…"):
                     response = vision.converse(
                         st.session_state.messages,
                         cast.persona,

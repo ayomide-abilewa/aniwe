@@ -4,12 +4,27 @@ Voice-interactive anime cosplay host for **Aniwe Project Nigeria**. A visitor ta
 the booth, shows their cosplay, and gets a character guess, a scored breakdown, and a
 short in-character conversation.
 
+## Quick navigation
+
+- [What the booth does](#the-face)
+- [How to run it locally](#run-locally)
+- [Voice setup](#voice)
+- [Tests](#tests)
+- [Troubleshooting](#debugging)
+- [Project layout](#layout)
+- [Presentation roadmap](docs/ANIWE_PRESENTATION_ROADMAP.md)
+- Character references: [Amara](web/concepts/amara-2d-depth-reference.png) and
+  [Obi](web/concepts/obi-2d-depth-reference.png)
+
+> This is a Python-backed application, not a static GitHub Pages site. Keep API keys
+> in `.env` or `API/`; both are excluded from Git.
+
 ## The face
 
 The whole site is a face. It blinks, its eyes track you around the booth, and its mouth
 moves in time with what it is actually saying — driven by the waveform the visitor
 hears, with a spelling-derived viseme timeline as the fallback for the paths where the
-browser will not hand over the audio. Each of the ten hosts gets its own face: different
+browser will not hand over the audio. Each of the two hosts gets its own face: different
 hair silhouette, eye shape, accessory, mouth, palette, and its own resting expression, because a
 persona swap the visitor cannot see is not a persona swap.
 
@@ -24,25 +39,24 @@ tablet.
 
 Interaction is **spoken**. The booth listens continuously against a live-calibrated
 noise floor, decides what a sentence meant from the stage it is in, and replies. There
-are three buttons in the entire experience — Start, Next, Stop — plus the shutter, which
-exists because a browser will not open a camera or a file picker without a genuine user
-gesture. The camera opens itself when it is time; uploading a photo instead is offered
-in the same place, for testing out of costume.
+are three operator controls in the experience — Start, Next person, and End demo. The
+visitor never touches the laptop. The camera opens during the greeting and takes the
+photo automatically after their first answer; uploading remains an operator fallback
+when no camera is available.
 
 ## What makes it feel different every time
 
-The booth has a **cast of 10 original hosts**, not one host with 10 moods. Each has its
-own name, catchphrases, speech habits, and pet obsession — from Kaede (tsundere rival,
-refuses to admit she's impressed) to Obi (Naija hype-man who mixes Pidgin with anime
-slang). On top of the persona, each session draws a **mood** and a **quirk**, giving
-roughly 500 combinations before the model's own variation.
+The booth has **two original Nigerian hosts**: Obi, a Naija anime hype-man, and Amara,
+a sharp-witted Naija anime heroine. Both speak Nigerian English, switch naturally into
+Pidgin for warmth and punchlines, and use short Japanese anime reactions where they fit.
+Each session also draws a **mood** and a **quirk**, giving 100 combinations before the
+model's own variation.
 
 Recent hosts are remembered in `.aniwe_state.json` and excluded from the next draw, so
 two visitors in the same queue are **guaranteed** different characters.
 
-Even the waiting is in character: while the model works, the booth shows that host's own
-thinking lines — Rin-Rin shouts `THE JUDGES ARE DELIBERATING!`, Mochi mumbles
-`…mm. looking. slowly.` That wait is the easiest place to lose someone.
+There are no canned waiting lines. The booth stays quiet during image analysis, then
+returns directly to the character guess, confirmation, rating, and short conversation.
 
 Scores stay consistent across hosts on purpose — personality changes the *delivery*, not
 the numbers. Congoers compare scores, and a booth that rates the same costume 60 then 85
@@ -93,9 +107,9 @@ python -m pip install -r requirements.lock.txt
 python serve.py
 ```
 
-Then open **http://localhost:8000** and press Start once. Everything after that is
-spoken — the only click the booth asks for is the shutter, because a browser will not
-open a camera or a file picker without a real user gesture.
+Then open **http://localhost:8000** and choose **Automatic camera** or
+**Upload a photo**. The first press grants the browser access to audio and camera; the
+automatic mode waits for a live frame and takes the picture itself.
 
 `python serve.py --host 0.0.0.0` makes it reachable from a phone on the same wifi, with
 one catch: microphones and cameras need a **secure context**. `localhost` counts as one,
@@ -133,7 +147,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-538 tests. Deliberately **offline**: no network, no model downloads,
+The tests are deliberately **offline**: no network, no model downloads,
 no camera, and the anti-repeat state file is redirected to a temp dir so a test run can
 never reshuffle the rotation the booth is relying on. That means the suite is usable on
 the venue laptop, on venue wifi, five minutes before doors.
@@ -146,14 +160,10 @@ real module boundaries, not a unit suite.
 
 ## Voice
 
-**Input** is push-to-talk via `st.audio_input` → local `faster-whisper`. Free, runs
-offline, no ffmpeg needed. Defaults to the `base` model in int8 (~1-3s per utterance on
-a CPU-only laptop). `small` is more accurate but roughly doubles the wait, which is a
-long silence with a queue behind you.
-
-Push-to-talk rather than always-listening is deliberate — a convention hall is loud
-enough that voice-activity detection false-triggers constantly. Revisit in Phase 2 with
-a directional mic.
+**Input** is continuous browser microphone capture routed to local `faster-whisper`.
+The browser applies echo cancellation and noise suppression, while a calibrated
+voice-activity detector separates visitor speech from room noise. It runs offline and
+defaults to the `base` model in int8 (~1-3s per utterance on a CPU-only laptop).
 
 **Output** has three tiers, each degrading to the next on failure:
 
@@ -163,14 +173,13 @@ a directional mic.
 | `piper` | `PIPER_VOICE` .onnx path | Good, fully offline |
 | `browser` | nothing | Robotic but never fails |
 
-**If it sounds like a robot, `TTS_PROVIDER` is still `browser`.** That is the default,
-and it is the Windows speech engine — no key, no internet, and no chance of sounding
-human. Set `TTS_PROVIDER=elevenlabs` in `.env` and restart. This one line is the single
-biggest jump in how real the booth sounds.
+ElevenLabs is the intended main voice. If it sounds like a robot, confirm
+`TTS_PROVIDER=elevenlabs`, check the ElevenLabs key and voice IDs, then restart. The
+browser voice is only the emergency fallback when the paid service cannot respond.
 
-Each of the ten hosts has its **own** ElevenLabs voice, so two visits sound like two
-different people rather than one voice doing accents. Run `python tools/check_voices.py` to
-see which of those voice IDs your account can actually reach; any it cannot reach falls
+Obi and Amara each use a separate **Nigerian ElevenLabs voice**, so they sound like two
+people rather than one voice doing accents. Run `python tools/check_voices.py` after
+adding their voice IDs; any voice the account cannot reach falls
 back to the house voice automatically, once, and is then remembered. The browser tier
 also varies per host via `speech_rate` and `speech_pitch` — even the robot should not be
 the same robot every time.
@@ -232,6 +241,21 @@ against whatever the visitor tells it.
 
 ## Debugging
 
+### Five-minute booth check
+
+Before people arrive, run these with the laptop plugged in:
+
+```powershell
+.\.venv\Scripts\python.exe tools\selfcheck.py
+.\.venv\Scripts\python.exe serve.py
+```
+
+Open `http://localhost:8000`, allow camera and microphone once, and complete one test
+visitor. Confirm the camera takes the picture without a visitor click, the mouth moves
+with both premium and fallback speech, **End demo** returns to Start, and **Start next
+person** changes the host. Keep the browser console open on the operator side for
+backend details; visitors only see in-character recovery lines.
+
 - **`Analysis failed: No OpenRouter vision model accepted the request`** — read the
   per-model reasons printed underneath; they come straight from OpenRouter. The usual
   cause is a retired `:free` slug ("This model is unavailable for free… use this slug
@@ -243,7 +267,7 @@ against whatever the visitor tells it.
   with Ollama.
 - **Edited a file under `aniwe/` and nothing changed?** Restart Streamlit. It reruns
   `app.py` on every interaction but keeps imported submodules cached.
-- `ANIWE_FORCE_PERSONA=obi` pins one host instead of drawing at random
+- `ANIWE_FORCE_PERSONA=obi` or `ANIWE_FORCE_PERSONA=amara` pins one host
 - The sidebar shows the session seed; `new_session(seed=...)` reproduces that session
   in full — persona, mood, quirk, greeting, and the catchphrases and expressions the
   host picks along the way, since every draw runs through the session's own generator.
@@ -257,6 +281,7 @@ against whatever the visitor tells it.
 serve.py            entry point — python serve.py
 app.py              the older Streamlit UI, kept as a fallback
 web/                the front end: one page, one face
+docs/               presentation notes and project documentation
 requirements.txt        version ranges, for a deliberate upgrade
 requirements.lock.txt   exact pins — install from this at the booth
 requirements-dev.txt    pytest and ruff; not needed to run the booth

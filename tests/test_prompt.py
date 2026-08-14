@@ -131,7 +131,9 @@ def test_mood_and_quirk_land_in_the_prompt():
 
 
 def test_there_are_enough_combinations_to_feel_different_each_visit():
-    assert len(ROSTER) * len(MOODS) * len(QUIRKS) >= 400
+    # Two strong recurring hosts, with enough variation to avoid canned copy.
+    assert len(ROSTER) == 2
+    assert len(ROSTER) * len(MOODS) * len(QUIRKS) >= 100
 
 
 # --- The chat before the photo -------------------------------------------------
@@ -178,6 +180,14 @@ def test_the_final_warmup_line_does_not_ask_a_question():
 def test_the_warmup_prompt_keeps_the_japanese():
     prompt = flat(warmup_prompt(ROSTER[0], MOODS[0], QUIRKS[0], turns_so_far=1))
     assert "a word or two of Japanese" in prompt
+
+
+def test_spoken_prompts_ban_assistant_style_filler():
+    warm = warmup_prompt(ROSTER[0], MOODS[0], QUIRKS[0], turns_so_far=0).lower()
+    chat = converse_prompt(ROSTER[0], MOODS[0], QUIRKS[0], "Nezuko", 78).lower()
+    for prompt in (warm, chat):
+        assert "as an ai" in prompt
+        assert "customer support" in prompt
 
 
 @pytest.mark.parametrize("persona", ROSTER, ids=lambda p: p.id)

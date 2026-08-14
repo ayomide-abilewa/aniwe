@@ -10,10 +10,12 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .test-*/
+.runtime*/
 .chrome-*/
 .edge-*/
 face-check.png
 face-preview*.png
+face-3d-preview.png
 
 # --- Local machine config, not project config ---
 .claude/settings.local.json

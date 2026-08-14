@@ -1,12 +1,4 @@
-"""Per-session character draw.
-
-The point of the booth is that the person after you meets somebody else. Plain
-random choice doesn't get you there: with ten personas you get a back-to-back
-repeat roughly one visit in ten, and that's the worst possible time for it since
-those two are standing next to each other in the queue.
-
-So we keep the recent picks on disk and exclude them from the next draw.
-"""
+"""Per-session rotation between the two Nigerian hosts."""
 
 import contextlib
 import json
@@ -20,8 +12,11 @@ from .prompt import MOODS, QUIRKS
 
 STATE_PATH = Path(__file__).resolve().parent.parent / ".aniwe_state.json"
 
-# How many recent personas are barred from coming back.
-COOLDOWN = 3
+# Bar the immediately previous host so Obi and Amara alternate for real draws.
+COOLDOWN = 1
+
+# Exclude each host's previous greeting when they return later in the same demo.
+_last_greeting_by_persona: dict[str, str] = {}
 
 
 @dataclass
@@ -37,6 +32,7 @@ class SessionCast:
     # from its seed" only reproduces the persona, and the dialogue still differs every
     # run, which is the half that makes a bug report hard to act on.
     rng: random.Random = field(default_factory=random.Random)
+    recent_lines: list[str] = field(default_factory=list)
 
     @property
     def label(self) -> str:
@@ -112,12 +108,22 @@ def new_session(
     persona = _pick_persona(
         rng, forced_id or os.getenv("ANIWE_FORCE_PERSONA") or None, remember=remember
     )
+    greeting_pool = list(persona.greeting_pool)
+    if remember:
+        previous = _last_greeting_by_persona.get(persona.id, "")
+        fresh = [line for line in greeting_pool if line != previous]
+        greeting = rng.choice(fresh or greeting_pool)
+        _last_greeting_by_persona[persona.id] = greeting
+    else:
+        # Seeded debugging stays independent of live conversation history.
+        greeting = rng.choice(greeting_pool)
+
     return SessionCast(
         persona=persona,
         mood=rng.choice(MOODS),
         quirk=rng.choice(QUIRKS),
         seed=seed,
-        greeting=rng.choice(persona.greeting_pool),
+        greeting=greeting,
         kaomoji=rng.choice(persona.kaomoji),
         rng=rng,
     )

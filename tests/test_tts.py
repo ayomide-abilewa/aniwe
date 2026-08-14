@@ -116,6 +116,15 @@ def test_a_vowelless_interjection_is_respelled_for_the_voice(written, heard):
     assert speakable(written) == heard
 
 
+def test_pidgin_and_japanese_words_are_respelled_for_fallback_voices():
+    assert speakable("Omo, wetin you dey think, sheybi? The part wey clean. Abeg.") == (
+        "Omo, wetin you dey think, shay-bee? The part way clean. ah-beg."
+    )
+    assert speakable("Sugoi, yabai, nani, daijoubu, kawaii, ikuzo.") == (
+        "soo-goy, yah-bye, nah-nee, dye-joh-boo, kah-wah-ee, ee-koo-zoh."
+    )
+
+
 def test_the_snore_becomes_a_pause_rather_than_a_letter_salad():
     """Mochi snores mid-sentence. No spelling of "zzz" reads as sleep, so the audio
     drops it and the caption keeps the joke. The dash it hangs off goes too, or the
@@ -184,7 +193,7 @@ def test_no_host_has_an_unpronounceable_line_left_in_their_copy(persona):
     import re
 
     corpus = " ".join(
-        (*persona.catchphrases, *persona.greeting_pool, *persona.thinking_lines)
+        (*persona.catchphrases, *persona.greeting_pool)
     )
     for token in re.findall(r"[A-Za-z']{2,}", speakable(corpus)):
         assert re.search(r"[aeiouyAEIOUY]", token), f"{token!r} will be spelled out loud"
@@ -208,18 +217,26 @@ def test_diagnostics_admit_the_laptop_voice_once_credits_run_out(monkeypatch):
     assert not line.startswith("ElevenLabs")
 
 
-def test_a_successful_call_clears_the_out_of_credits_flag(monkeypatch):
+def test_exhausted_quota_is_not_retried_on_every_line(monkeypatch):
     monkeypatch.setenv("TTS_PROVIDER", "elevenlabs")
     monkeypatch.setattr(tts, "_out_of_credits", True)
-    monkeypatch.setattr(tts, "_elevenlabs", lambda *a, **k: b"mp3")
+    called = False
+
+    def should_not_run(*args, **kwargs):
+        nonlocal called
+        called = True
+        return b"mp3"
+
+    monkeypatch.setattr(tts, "_elevenlabs", should_not_run)
+    monkeypatch.setattr(tts, "piper_available", lambda: False)
     audio, provider, warning = tts.speak("Hmm.", TAGGED)
-    assert (provider, warning) == ("elevenlabs", None)
-    assert audio == b"mp3"
-    assert tts._out_of_credits is False
+    assert (audio, provider, warning) == (None, "browser", None)
+    assert called is False
 
 
 def test_quota_failure_is_reported_as_credits_not_as_a_generic_outage(monkeypatch):
     monkeypatch.setenv("TTS_PROVIDER", "elevenlabs")
+    monkeypatch.setattr(tts, "_out_of_credits", False)
     monkeypatch.setattr(tts, "piper_available", lambda: False)
 
     def _broke(*a, **k):
@@ -280,6 +297,7 @@ def test_quota_exhaustion_is_not_mistaken_for_a_dead_voice(monkeypatch):
 def test_running_out_of_credits_says_so_in_the_warning(monkeypatch):
     """The operator needs "top up", not "check your key" — the key is fine."""
     monkeypatch.setenv("TTS_PROVIDER", "elevenlabs")
+    monkeypatch.setattr(tts, "_out_of_credits", False)
     monkeypatch.setattr(
         tts, "_elevenlabs", lambda *a, **k: (_ for _ in ()).throw(QuotaExhausted("x"))
     )

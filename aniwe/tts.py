@@ -31,19 +31,30 @@ _AUDIO_TAG = re.compile(r"\[[a-zA-Z][a-zA-Z ]{0,20}\]\s*")
 # Interjections with no vowel in them get read out letter by letter — browser speech
 # says "h m m" for "hmm", which is the single most robot-sounding thing the booth does.
 # These respellings are for the AUDIO only; the subtitle keeps the original spelling,
-# so "Hmph" still reads as Kaede being unimpressed on screen.
+# so expressive interjections remain readable on screen.
 #
 # Order matters: hmph has to be caught before the bare hmm pattern gets to it.
 _RESPELLINGS: tuple[tuple[re.Pattern, str], ...] = (
+    # Targeted pronunciation hints for fallback voices that do not understand Pidgin
+    # or common Japanese anime reactions. Captions keep their natural spelling.
+    (re.compile(r"\bwey\b", re.IGNORECASE), "way"),
+    (re.compile(r"\bsheybi\b", re.IGNORECASE), "shay-bee"),
+    (re.compile(r"\babeg\b", re.IGNORECASE), "ah-beg"),
+    (re.compile(r"\bsugoi\b", re.IGNORECASE), "soo-goy"),
+    (re.compile(r"\byabai\b", re.IGNORECASE), "yah-bye"),
+    (re.compile(r"\bnani\b", re.IGNORECASE), "nah-nee"),
+    (re.compile(r"\bdaijoubu\b", re.IGNORECASE), "dye-joh-boo"),
+    (re.compile(r"\bkawaii\b", re.IGNORECASE), "kah-wah-ee"),
+    (re.compile(r"\bikuzo\b", re.IGNORECASE), "ee-koo-zoh"),
     (re.compile(r"\bh+m+ph\b", re.IGNORECASE), "humph"),
     (re.compile(r"\bt+ch\b", re.IGNORECASE), "tut"),
     (re.compile(r"\bh+m+\b", re.IGNORECASE), "hum"),
     (re.compile(r"\bm+h*m+\b", re.IGNORECASE), "um"),
-    # Pixel stutters when she glitches: "Th-thinking!". Read literally that opens with
+    # Stylised stutters such as "Th-thinking!" read literally as separate letters,
     # the letters T and H. A stutter is a repeat of the word's own opening, which is
     # what the backreference checks — it leaves real hyphenates like "T-shirt" alone.
     (re.compile(r"\b([bcdfghjklmnpqrstvwxz]{1,3})-(?=\1)", re.IGNORECASE), ""),
-    # Mochi actually snores mid-sentence. There is no spelling of this that a speech
+    # Written snores sometimes appear mid-sentence. There is no spelling a speech
     # engine reads as sleep, so the audio takes the pause and the subtitle keeps the
     # joke. The trailing dash goes with it — "...— ah." reads as a stray beat.
     (re.compile(r"\bz{2,}\s*[—–-]*", re.IGNORECASE), ""),
@@ -139,7 +150,7 @@ def _request(text: str, voice_id: str, settings: dict) -> bytes:
         params={"output_format": "mp3_44100_128"},
         headers={"xi-api-key": api_key, "Content-Type": "application/json"},
         json={"text": text, "model_id": model_id(), "voice_settings": settings},
-        timeout=30,
+        timeout=float(os.getenv("ELEVENLABS_TIMEOUT", "8")),
     )
     # Out of credits answers 401, the same status as a bad key or an unreachable voice.
     # Telling them apart matters: the others are worth a retry in the house voice, this
@@ -154,7 +165,7 @@ _V3_STABILITY = (0.0, 0.5, 1.0)
 
 
 def settings_for(persona: Persona) -> dict:
-    """Per-persona delivery tweaks: Mochi drawls, Rin-Rin detonates.
+    """Per-persona delivery tweaks keep Obi and Amara vocally distinct.
 
     v3 only accepts three stability values, so the fine-grained per-host numbers are
     snapped to the nearest one. Sending 0.38 to v3 is rejected outright, and a rejected
@@ -222,6 +233,16 @@ def speak(
     provider = os.getenv("TTS_PROVIDER", "browser").lower()
 
     if provider == "elevenlabs":
+        # Do not spend every line making another doomed request after the account
+        # has already reported an exhausted quota. The health endpoint keeps the
+        # operator informed; the visitor simply hears the fallback voice.
+        if _out_of_credits:
+            if piper_available():
+                try:
+                    return _piper(text), "piper", None
+                except Exception:
+                    pass
+            return None, "browser", None
         try:
             audio = _elevenlabs(text, persona, rng)
             _out_of_credits = False

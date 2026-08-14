@@ -12,29 +12,30 @@ dialogue as well as the host.
 from .session import SessionCast
 
 
+def _fresh_choice(cast: SessionCast, choices: tuple[str, ...]) -> str:
+    """Choose copy this visitor has not recently heard."""
+    available = [choice for choice in choices if choice not in cast.recent_lines]
+    if not available:
+        cast.recent_lines.clear()
+        available = list(choices)
+    chosen = cast.rng.choice(available)
+    cast.recent_lines.append(chosen)
+    del cast.recent_lines[:-8]
+    return chosen
+
+
 def _line(cast: SessionCast) -> str:
-    """A catchphrase, re-rolled each call so one session doesn't repeat itself."""
-    return cast.rng.choice(cast.persona.catchphrases)
+    """A catchphrase not recently used in this visitor's conversation."""
+    return _fresh_choice(cast, cast.persona.catchphrases)
 
 
 def _expression(cast: SessionCast) -> str:
     """An expression this particular character actually uses."""
-    return cast.rng.choice(cast.persona.japanese_palette).capitalize()
+    return _fresh_choice(cast, cast.persona.japanese_palette).capitalize()
 
 
 def _label(category: str) -> str:
     return category.replace("_", " ")
-
-
-def thinking(cast: SessionCast, about: str = "") -> str:
-    """Filler for the seconds the model is working.
-
-    This is the only real dead air in a session, so let the wait be part of the
-    character instead of a grey spinner.
-    """
-    pool = cast.persona.thinking_lines or cast.persona.catchphrases
-    line = cast.rng.choice(pool)
-    return f"{line}   ({about})" if about else line
 
 
 # Letter ranks. A crowd reads "S rank" a lot faster than it compares two-digit
@@ -69,19 +70,48 @@ def overall_score(ratings: dict[str, int]) -> int:
 
 
 def reveal(cast: SessionCast, guess: str, score: int, spoken: str) -> str:
-    """Character guess plus first score. `spoken` is the model's own take."""
+    """Name the character and confirm it; the score lands after confirmation."""
     spoken = spoken.strip()
-    tail = f"My call: {guess}, scoring {score} out of 100. Did I get it right?"
+    tail = f"Now I see it—my call is {guess}. Did I get it right?"
     return f"{spoken} {tail}" if spoken else f"{_line(cast)} {tail}"
+
+
+def soft_banter(cast: SessionCast, overall: int) -> str:
+    """Play with the score without ever making the visitor the joke."""
+    if overall >= 90:
+        pool = (
+            "Okay, leave some aura for everybody else.",
+            "This one came to collect trophies, apparently.",
+        )
+    elif overall >= 80:
+        pool = (
+            "You did not come here to play; I respect the warning.",
+            "This look has main-character confidence and receipts to match.",
+        )
+    elif overall >= 70:
+        pool = (
+            "Solid work. The outfit understood the assignment.",
+            "You are cooking; a few details just need more seasoning.",
+        )
+    elif overall >= 60:
+        pool = (
+            "Not bad at all. The look has entered its training arc.",
+            "The foundation is there; the final episode needs more budget.",
+        )
+    else:
+        pool = (
+            "You survived my score. The outfit still has a training arc ahead.",
+            "I see the vision; some of the costume is still buffering.",
+        )
+    return cast.rng.choice(pool)
 
 
 def confirmation(cast: SessionCast, character: str, correct: bool) -> str:
     if not correct:
         return (
-            f"{_expression(cast)} — {character}! I read that wrong. "
-            "Give me a second, I'm looking at the whole thing again properly."
+            f"{_expression(cast)} — {character}! I read that wrong, but I see it now."
         )
-    return f"{_line(cast)} Called it. Now let me show you exactly where those points came from."
+    return "Correct."
 
 
 def rating_speech(
@@ -99,18 +129,18 @@ def rating_speech(
     before the end. The full table stays on screen for whoever wants it; the voice
     only does the two scores that tell a story.
     """
-    letter, tag = rank(overall)
     best = max(ratings, key=lambda key: ratings[key])
     worst = min(ratings, key=lambda key: ratings[key])
 
     parts = [
-        f"{_line(cast)}",
-        f"{overall} out of 100 — {letter} rank, {tag}!",
-        f"Strongest: {_label(best)}, {ratings[best]} out of 10. {reasons[best]}",
+        f"Wetin I like pass for your costume na the way you do your {_label(best)}: "
+        f"{reasons[best]}"
     ]
     if worst != best:
-        parts.append(f"Weakest: {_label(worst)}, {ratings[worst]} out of 10. {reasons[worst]}")
-    parts += [compliment, suggestion, follow_up]
+        parts.append(
+            f"The part wey still need small work na your {_label(worst)}: {reasons[worst]}"
+        )
+    parts += [suggestion, "Abeg, which part of this look you like pass?"]
     return " ".join(part.strip() for part in parts if part and part.strip())
 
 

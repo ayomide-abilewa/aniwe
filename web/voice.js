@@ -13,11 +13,14 @@
 // Speech has to clear the room by this much before it counts. Measured against a
 // live noise floor rather than a fixed number: the same threshold cannot work in a
 // quiet office and next to a convention sound system.
-const SPEECH_OVER_FLOOR = 2.6;
-const MIN_SPEECH_MS = 320;      // shorter than this is a cough or a door
-const SILENCE_TO_END_MS = 900;  // people pause mid-sentence; ending at 400ms cuts them off
-const MAX_UTTERANCE_MS = 15000; // a hard stop, so one long talker cannot hang the booth
+const SPEECH_OVER_FLOOR = 2.65;
+const MIN_SPEECH_MS = 180;      // accept short answers such as "the hair" or "yes"
+const SILENCE_TO_END_MS = 1000; // finish about one second after the visitor stops
+const MAX_UTTERANCE_MS = 20000; // enough room for a natural answer in a noisy hall
 const CALIBRATE_MS = 900;
+// Recording now starts on the first speech-shaped frame. Previously we waited 140ms
+// before creating MediaRecorder, which threw away the first consonant or whole first
+// word of short replies. MIN_SPEECH_MS still rejects clicks after they are captured.
 
 export class VoiceIn {
   constructor({ onUtterance, onLevel, onState }) {
@@ -33,10 +36,12 @@ export class VoiceIn {
     this.chunks = [];
     this.startedAt = 0;
     this.quietSince = 0;
+    this.candidateSince = 0;
     this.calibrating = 0;
     this.calibrationSum = 0;
     this.calibrationCount = 0;
     this.muted = false;
+    this.ignoreUntil = 0;
   }
 
   async init() {
@@ -77,6 +82,11 @@ export class VoiceIn {
   /** Listening is only allowed between the host's lines. */
   arm() {
     this.armed = true;
+    // Give echo cancellation time to flush the host's final syllable. Without this,
+    // “Did I get it right?” can answer itself from the laptop speaker.
+    // A full 1.2s lockout made a natural, immediate answer disappear. Browser echo
+    // cancellation only needs a short tail-flush here.
+    this.ignoreUntil = performance.now() + 350;
     this.onState('listening');
   }
 
@@ -104,19 +114,27 @@ export class VoiceIn {
       return;
     }
     if (this.calibrationCount) {
-      this.floor = Math.max(0.006, this.calibrationSum / this.calibrationCount);
+      // The greeting plays during startup. Echo cancellation removes most of it,
+      // but not all; cap calibration so the host's own speaker cannot make a real
+      // visitor too quiet to detect for the rest of the session.
+      this.floor = Math.max(0.005, Math.min(0.025, this.calibrationSum / this.calibrationCount));
       this.calibrationCount = 0;
       this.onState(this.armed ? 'listening' : 'idle');
     }
 
-    if (!this.armed || this.muted) return;
-    const threshold = this.floor * SPEECH_OVER_FLOOR;
+    if (!this.armed || this.muted || now < this.ignoreUntil) return;
+    const threshold = Math.max(0.011, this.floor * SPEECH_OVER_FLOOR);
 
     if (!this.speaking) {
-      if (rms > threshold) this.begin(now);
-      // Track the room slowly while nobody is talking, so a hall that gets louder
-      // through the day does not gradually turn into a permanent false trigger.
-      else this.floor = this.floor * 0.995 + rms * 0.005;
+      if (rms > threshold) {
+        this.candidateSince = 0;
+        this.begin(now);
+      } else {
+        this.candidateSince = 0;
+        // Track the room slowly while nobody is talking, so a hall that gets louder
+        // through the day does not gradually turn into a permanent false trigger.
+        this.floor = this.floor * 0.995 + rms * 0.005;
+      }
       return;
     }
 
@@ -218,6 +236,14 @@ export class VoiceOut {
     if (this.chosen) return this.chosen;
     const voices = window.speechSynthesis.getVoices();
     if (!voices.length) return null;
+    // Nigerian English must win over a familiar American name. Edge can expose an
+    // en-NG voice whose display name differs across Windows versions.
+    const nigerian = voices.find((v) => /^en[-_]NG$/i.test(v.lang));
+    for (const wanted of this.prefer) {
+      const match = voices.find((v) => v.name.toLowerCase().includes(wanted.toLowerCase()));
+      if (match && /^en[-_]NG$/i.test(match.lang)) return this.settle(match, voices);
+    }
+    if (nigerian) return this.settle(nigerian, voices);
     for (const wanted of this.prefer) {
       const match = voices.find((v) => v.name.toLowerCase().includes(wanted.toLowerCase()));
       if (match) return this.settle(match, voices);
@@ -236,7 +262,7 @@ export class VoiceOut {
     this.chosen = voice;
     if (voice) {
       console.info(
-        `[aniwe] voice: ${voice.name} (asked for ${this.prefer[0] || 'anything'}; `
+        `[aniwe] voice: ${voice.name}, ${voice.lang} (asked for ${this.prefer[0] || 'anything'}; `
         + `${voices.length} available)`,
       );
     }
@@ -334,39 +360,6 @@ export class VoiceOut {
     });
   }
 
-  /** Speak a thinking line — the mutter that fills a wait on the model.
-   *
-   * These used to be shown and never spoken, so the booth went silent for exactly
-   * the stretch where the silence is longest and a visitor is most likely to assume
-   * it has crashed. A face with words under it and no voice reads as broken.
-   *
-   * Spoken in the host's own voice, and abandoned rather than finished: `hush()`
-   * cuts it the instant the real line is ready. Nothing awaits this.
-   */
-  mutter(text) {
-    if (!text || !window.speechSynthesis || this.current) return;
-    const utterance = new SpeechSynthesisUtterance(text);
-    const voice = this.pickVoice();
-    if (voice) utterance.voice = voice;
-    // A shade slower and lower than this host's speaking voice. It is the same
-    // character thinking out loud, not addressing anybody.
-    utterance.rate = Math.max(0.5, this.voiceRate * 0.94);
-    utterance.pitch = Math.max(0.4, this.voicePitch * 0.97);
-    utterance.volume = 0.85;
-    this.muttering = true;
-    utterance.onend = () => { this.muttering = false; };
-    utterance.onerror = () => { this.muttering = false; };
-    window.speechSynthesis.speak(utterance);
-  }
-
-  /** Cut off any muttering. Leaves real audio playback alone. */
-  hush() {
-    if (!this.muttering) return;
-    this.muttering = false;
-    this.cancelledAt = performance.now();
-    try { window.speechSynthesis.cancel(); } catch {}
-  }
-
   /** Split a long line into speakable chunks on sentence boundaries.
    *
    * Windows SAPI, driven through Edge or Chrome, silently drops utterances past
@@ -430,7 +423,7 @@ export class VoiceOut {
   }
 
   playBrowser(line) {
-    const spoken = line.speech || line.text;
+    const spoken = this.pronounce(line.speech || line.text);
     if (!window.speechSynthesis) {
       this.face.playTimeline(line.visemes, line.duration);
       return new Promise((resolve) => setTimeout(resolve, line.duration * 1000));
@@ -442,6 +435,20 @@ export class VoiceOut {
     return this.speakChunks(this.chunk(spoken), line);
   }
 
+  pronounce(text) {
+    const words = [
+      [/\bwey\b/gi, 'way'],
+      [/\bsheybi\b/gi, 'shay-bee'],
+      [/\babeg\b/gi, 'ah-beg'], [/\bsugoi\b/gi, 'soo-goy'],
+      [/\byabai\b/gi, 'yah-bye'], [/\bnani\b/gi, 'nah-nee'],
+      [/\bdaijoubu\b/gi, 'dye-joh-boo'], [/\bkawaii\b/gi, 'kah-wah-ee'],
+      [/\bikuzo\b/gi, 'ee-koo-zoh'],
+    ];
+    return words.reduce((spoken, [pattern, replacement]) => (
+      spoken.replace(pattern, replacement)
+    ), text);
+  }
+
   /** Speak chunks strictly one after another, resolving when the last one ends.
    *
    * Sequential rather than queued-up-front on purpose. `speechSynthesis` keeps its
@@ -450,12 +457,6 @@ export class VoiceOut {
    * while this promise waited on an `end` event that never comes.
    */
   async speakChunks(chunks, line) {
-    // A `cancel()` and a `speak()` in the same tick leave the utterance queued and
-    // never spoken. `hush()` fires the moment the model's answer lands, which is
-    // milliseconds before this runs, so the first chunk of every real line was
-    // landing inside that window — the booth mutters, then says nothing at all.
-    const since = performance.now() - (this.cancelledAt || 0);
-    if (since < 120) await new Promise((r) => setTimeout(r, 120 - since));
     for (const piece of chunks) {
       if (this.stopped) return;
       await this.speakOne(piece, line);

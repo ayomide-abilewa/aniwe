@@ -36,7 +36,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
 // Frame-rate independent easing. A fixed per-frame factor makes the face move at
-// different speeds on a 60Hz laptop and a 120Hz phone, which shows up as Mochi
+// different speeds on a 60Hz laptop and a 120Hz phone, which makes hosts inconsistent
 // looking alert on better hardware.
 const approach = (current, target, rate, dt) => lerp(current, target, 1 - Math.exp(-rate * dt));
 
@@ -105,13 +105,24 @@ export class FaceRenderer {
     this.svg.textContent = '';
 
     const defs = this.el('defs', {}, this.svg);
-    const skinGrad = this.el('linearGradient', { id: 'skinGrad', x1: '0', y1: '0', x2: '0.8', y2: '1' }, defs);
-    this.el('stop', { offset: '0%', 'stop-color': s.skin }, skinGrad);
-    this.el('stop', { offset: '78%', 'stop-color': s.skin }, skinGrad);
+    const skinGrad = this.el('radialGradient', { id: 'skinGrad', cx: '38%', cy: '25%', r: '78%' }, defs);
+    this.el('stop', { offset: '0%', 'stop-color': '#fff8f4' }, skinGrad);
+    this.el('stop', { offset: '18%', 'stop-color': s.skin }, skinGrad);
+    this.el('stop', { offset: '72%', 'stop-color': s.skin }, skinGrad);
     this.el('stop', { offset: '100%', 'stop-color': s.skin_shade }, skinGrad);
-    const hairGrad = this.el('linearGradient', { id: 'hairGrad', x1: '0.2', y1: '0', x2: '0.8', y2: '1' }, defs);
-    this.el('stop', { offset: '0%', 'stop-color': s.hair }, hairGrad);
+    const hairGrad = this.el('radialGradient', { id: 'hairGrad', cx: '34%', cy: '18%', r: '88%' }, defs);
+    this.el('stop', { offset: '0%', 'stop-color': s.accent }, hairGrad);
+    this.el('stop', { offset: '38%', 'stop-color': s.hair }, hairGrad);
     this.el('stop', { offset: '100%', 'stop-color': s.hair_shade }, hairGrad);
+    const irisGrad = this.el('radialGradient', { id: 'irisGrad', cx: '38%', cy: '30%', r: '70%' }, defs);
+    this.el('stop', { offset: '0%', 'stop-color': '#ffffff' }, irisGrad);
+    this.el('stop', { offset: '22%', 'stop-color': s.eye_color }, irisGrad);
+    this.el('stop', { offset: '78%', 'stop-color': s.eye_color }, irisGrad);
+    this.el('stop', { offset: '100%', 'stop-color': s.hair_shade }, irisGrad);
+    const mouthGrad = this.el('linearGradient', { id: 'mouthGrad', x1: '0', y1: '0', x2: '0', y2: '1' }, defs);
+    this.el('stop', { offset: '0%', 'stop-color': '#12070d' }, mouthGrad);
+    this.el('stop', { offset: '65%', 'stop-color': '#3c111f' }, mouthGrad);
+    this.el('stop', { offset: '100%', 'stop-color': '#7b2940' }, mouthGrad);
 
     // The glow is one filter reused by every lit element. Per-element filters are
     // the fastest way to drop a laptop GPU to 20fps.
@@ -126,6 +137,11 @@ export class FaceRenderer {
     const soft = this.el('filter', { id: 'soft', x: '-40%', y: '-40%', width: '180%', height: '180%' }, defs);
     this.el('feGaussianBlur', { stdDeviation: '22' }, soft);
 
+    const depth = this.el('filter', { id: 'depth', x: '-35%', y: '-35%', width: '170%', height: '180%' }, defs);
+    this.el('feDropShadow', { dx: 0, dy: 18, stdDeviation: 16, 'flood-color': '#000000', 'flood-opacity': .42 }, depth);
+    const eyeDepth = this.el('filter', { id: 'eyeDepth', x: '-35%', y: '-35%', width: '170%', height: '170%' }, defs);
+    this.el('feDropShadow', { dx: 0, dy: 7, stdDeviation: 7, 'flood-color': s.hair_shade, 'flood-opacity': .48 }, eyeDepth);
+
     const faceClip = this.el('clipPath', { id: 'faceClip' }, defs);
     this.el('ellipse', { cx: 0, cy: 4, rx: 272, ry: 310 }, faceClip);
 
@@ -136,6 +152,7 @@ export class FaceRenderer {
 
     this.root = this.el('g', { transform: 'translate(500 520)' }, this.svg);
 
+    this.buildBust(s);
     this.buildBackHair(s);
     this.buildHead(s);
     this.buildFrontHair(s);
@@ -149,18 +166,23 @@ export class FaceRenderer {
     const jaw = lerp(42, 92, s.head_round);
     this.head = this.el('path', {
       d: `M-270 -175 Q-272 -305 0 -320 Q272 -305 270 -175 L258 72 Q235 236 ${jaw} 296 Q0 332 ${-jaw} 296 Q-235 236 -258 72 Z`,
-      fill: 'url(#skinGrad)', stroke: s.skin_shade, 'stroke-width': 5,
+      fill: 'url(#skinGrad)', stroke: s.skin_shade, 'stroke-width': 4, filter: 'url(#depth)',
     });
     this.el('path', {
       d: 'M-248 76 Q-212 230 -72 286 Q-190 252 -236 140 Z',
-      fill: s.skin_shade, opacity: 0.34, 'clip-path': 'url(#faceClip)',
+      fill: s.skin_shade, opacity: 0.22, 'clip-path': 'url(#faceClip)',
     });
+    // Forehead/cheek light and chin bounce turn the flat cel shape into a rounded
+    // face without adding expensive animated meshes.
+    this.el('ellipse', { cx: -92, cy: -112, rx: 142, ry: 92, fill: '#fff', opacity: .12, filter: 'url(#soft)', 'clip-path': 'url(#faceClip)' });
+    this.el('path', { d: 'M-154 224 Q0 314 154 224 Q92 296 0 307 Q-92 296 -154 224 Z', fill: '#fff', opacity: .12, 'clip-path': 'url(#faceClip)' });
     // Ears and a small nose keep the large eyes from floating on a mask.
     for (const side of [-1, 1]) {
-      this.el('ellipse', { cx: side * 270, cy: 35, rx: 32, ry: 66, fill: s.skin, stroke: s.skin_shade, 'stroke-width': 5 });
+      this.el('ellipse', { cx: side * 270, cy: 35, rx: 35, ry: 69, fill: 'url(#skinGrad)', stroke: s.skin_shade, 'stroke-width': 4, filter: 'url(#depth)' });
       this.el('path', { d: `M${side * 275} 10 Q${side * 250} 30 ${side * 274} 62`, fill: 'none', stroke: s.skin_shade, 'stroke-width': 5, 'stroke-linecap': 'round' });
     }
-    this.el('path', { d: 'M-10 76 Q8 90 19 72', fill: 'none', stroke: s.skin_shade, 'stroke-width': 5, 'stroke-linecap': 'round', opacity: .75 });
+    this.el('path', { d: 'M-6 26 Q-24 92 7 104 Q28 104 35 86', fill: 'none', stroke: s.skin_shade, 'stroke-width': 5, 'stroke-linecap': 'round', opacity: .48 });
+    this.el('ellipse', { cx: 12, cy: 98, rx: 30, ry: 12, fill: s.skin_shade, opacity: .13, filter: 'url(#soft)' });
     this.cheeks = this.el('g', { opacity: 0 });
     if (s.flourishes.includes('blush')) {
       for (const x of [-190, 190]) {
@@ -169,10 +191,21 @@ export class FaceRenderer {
     }
   }
 
+  buildBust(s) {
+    const g = this.el('g', { transform: 'translate(0 330)' });
+    // Neck sits behind the jaw; shoulders stop the character reading as a floating
+    // sticker and give the breathing animation physical weight.
+    this.el('path', { d: 'M-92 -92 L-108 42 Q0 104 108 42 L92 -92 Z', fill: 'url(#skinGrad)', stroke: s.skin_shade, 'stroke-width': 5 }, g);
+    this.el('path', { d: 'M-92 -42 Q0 6 92 -42 L108 42 Q0 92 -108 42 Z', fill: s.skin_shade, opacity: .28 }, g);
+    this.el('path', { d: 'M-108 28 Q-260 54 -372 184 L372 184 Q260 54 108 28 Q0 118 -108 28 Z', fill: s.hair_shade, stroke: s.accent, 'stroke-width': 8, filter: 'url(#depth)' }, g);
+    this.el('path', { d: 'M-108 28 Q0 112 108 28 Q72 138 0 158 Q-72 138 -108 28 Z', fill: s.accent, opacity: .78 }, g);
+    this.bust = g;
+  }
+
   buildBackHair(s) {
     const g = this.el('g', {});
     const hair = { fill: 'url(#hairGrad)', stroke: s.hair_shade, 'stroke-width': 6, 'stroke-linejoin': 'round' };
-    this.el('ellipse', { cx: 0, cy: -20, rx: 322, ry: 358, ...hair }, g);
+    this.el('ellipse', { cx: 0, cy: -20, rx: 322, ry: 358, ...hair, filter: 'url(#depth)' }, g);
     if (['long', 'wavy'].includes(s.hair_style)) {
       this.el('path', { d: 'M-310 -80 Q-390 180 -318 408 Q-242 344 -205 176 L205 176 Q242 344 318 408 Q390 180 310 -80 Z', ...hair }, g);
     }
@@ -181,6 +214,9 @@ export class FaceRenderer {
     }
     if (s.hair_style === 'ponytail') this.el('path', { d: 'M218 -220 Q420 -225 382 24 Q430 188 292 292 Q316 64 196 -112 Z', ...hair }, g);
     if (s.hair_style === 'odango') for (const side of [-1, 1]) this.el('circle', { cx: side * 225, cy: -286, r: 98, ...hair }, g);
+    // Broad specular ribbon: follows the volume of the hair and makes every colour
+    // read as glossy without turning it into plastic.
+    this.el('path', { d: 'M-244 -204 Q0 -340 244 -204 Q156 -250 0 -246 Q-156 -250 -244 -204 Z', fill: '#fff', opacity: .16, filter: 'url(#soft)' }, g);
     this.hairBack = g;
   }
 
@@ -192,6 +228,7 @@ export class FaceRenderer {
         ? 'M-282 -160 Q-240 -350 20 -356 Q248 -344 284 -164 L130 -218 L62 58 L-22 -38 L-102 98 L-130 -194 Z'
         : 'M-282 -164 Q-248 -354 0 -366 Q248 -354 282 -164 L210 -214 L156 -98 L80 -210 L18 -76 L-52 -210 L-134 -92 L-178 -218 Z';
     this.el('path', { d: points, fill: 'url(#hairGrad)', stroke: s.hair_shade, 'stroke-width': 6, 'stroke-linejoin': 'round' }, g);
+    this.el('path', { d: 'M-216 -230 Q-92 -334 44 -312 Q-54 -284 -146 -172 Z', fill: '#fff', opacity: .13, filter: 'url(#soft)' }, g);
     if (s.hair_style === 'bob') for (const side of [-1, 1]) this.el('path', { d: `M${side * 248} -154 Q${side * 310} 80 ${side * 220} 244 L${side * 176} 112 Z`, fill: s.hair, stroke: s.hair_shade, 'stroke-width': 5 }, g);
     this.hairFront = g;
   }
@@ -217,10 +254,7 @@ export class FaceRenderer {
         fill: s.skin, opacity: 0,
       }, g);
 
-      const brow = this.el('rect', {
-        x: -size * 1.1, y: -size * 2.0, width: size * 2.2, height: 22, rx: 11,
-        fill: s.hair_shade,
-      }, g);
+      const brow = this.el('path', { d: `M${-size * 1.05} ${-size * 1.9} Q0 ${-size * 2.15} ${size * 1.05} ${-size * 1.9}`, fill: 'none', stroke: s.hair_shade, 'stroke-width': s.brow_style === 'thick' ? 20 : 13, 'stroke-linecap': 'round' }, g);
 
       this.eyeNodes.push({ group: g, shape, lid, lower, brow, side, size });
     }
@@ -232,12 +266,13 @@ export class FaceRenderer {
     const droop = s.eye_shape === 'droopy' ? size * .26 : 0;
     const node = this.el('path', {
       d: `M${-size * 1.12} ${sharp ? 8 : droop} Q0 ${-size * (sharp ? 1.12 : 1.28)} ${size * 1.12} ${sharp ? -8 : droop} Q0 ${size * 1.18} ${-size * 1.12} ${sharp ? 8 : droop} Z`,
-      fill: '#fffdfb', stroke: s.hair_shade, 'stroke-width': 8,
+      fill: '#fffdfb', stroke: s.hair_shade, 'stroke-width': 8, filter: 'url(#eyeDepth)',
     }, g);
-    const iris = this.el('ellipse', { cx: 0, cy: 5, rx: size * .55, ry: size * .77, fill: s.eye_color, stroke: s.hair_shade, 'stroke-width': 6 }, g);
+    const iris = this.el('ellipse', { cx: 0, cy: 5, rx: size * .55, ry: size * .77, fill: 'url(#irisGrad)', stroke: s.hair_shade, 'stroke-width': 5 }, g);
     this.el('ellipse', { cx: 0, cy: 12, rx: size * .24, ry: size * .43, fill: '#15101d' }, g);
     this.el('circle', { cx: -size * .18, cy: -size * .24, r: size * .17, fill: '#fff' }, g);
     this.el('circle', { cx: size * .16, cy: size * .20, r: size * .07, fill: '#fff', opacity: .8 }, g);
+    this.el('path', { d: `M${-size * .42} ${size * .55} Q0 ${size * .82} ${size * .42} ${size * .55}`, fill: 'none', stroke: s.accent, 'stroke-width': 5, opacity: .45 }, g);
     if (s.eye_shape === 'sparkle') this.el('path', { d: this.starPath(size * .22, size * .07, 4), fill: '#fff', transform: `translate(${size * .25} ${-size * .24})` }, g);
     if (s.eye_shape === 'digital') {
       this.el('path', { d: `M${-size * .52} 0 H${size * .52}`, stroke: s.accent, 'stroke-width': 8, opacity: .85 }, g);
@@ -262,7 +297,7 @@ export class FaceRenderer {
     this.mouthGroup = g;
     this.mouthStyle = s.mouth_style;
     // Simple cel-shaded lips, redrawn every frame by the existing viseme engine.
-    this.mouthDark = this.el('path', { d: '', fill: '#2a0f18' }, g);
+    this.mouthDark = this.el('path', { d: '', fill: 'url(#mouthGrad)', filter: 'url(#eyeDepth)' }, g);
     this.teeth = this.el('path', { d: '', fill: '#fff', opacity: 0 }, g);
     const strokeWidth = s.mouth_style === 'wide' ? 10 : s.mouth_style === 'full' ? 9 : 7;
     this.lips = this.el('path', { d: '', fill: 'none', stroke: s.mouth_style === 'full' ? '#b84e63' : s.skin_shade, 'stroke-width': strokeWidth, 'stroke-linecap': 'round' }, g);
@@ -303,12 +338,30 @@ export class FaceRenderer {
         this.el('path', { d: 'M-145 -304 L-170 -430 L-72 -350 L0 -452 L72 -350 L170 -430 L145 -304 Z', fill: s.accent, stroke: s.hair_shade, 'stroke-width': 8 }, g);
         break;
       case 'headphones':
-        this.el('path', { d: 'M-270 -122 Q0 -430 270 -122', ...line, stroke: '#182229', 'stroke-width': 30 }, g);
-        for (const x of [-1, 1]) this.el('rect', { x: x * 282 - 38, y: -145, width: 76, height: 158, rx: 30, fill: '#182229', stroke: s.accent, 'stroke-width': 9 }, g);
+        // Amara: a real segmented metal headband and padded cups that sit around
+        // the odango silhouette, rather than two rectangles floating beside it.
+        this.el('path', { d: 'M-292 -118 Q-250 -422 0 -438 Q250 -422 292 -118', fill: 'none', stroke: '#100d12', 'stroke-width': 42, 'stroke-linecap': 'round', filter: 'url(#depth)' }, g);
+        this.el('path', { d: 'M-292 -118 Q-250 -422 0 -438 Q250 -422 292 -118', fill: 'none', stroke: s.accent, 'stroke-width': 12, 'stroke-linecap': 'round' }, g);
+        for (const side of [-1, 1]) {
+          this.el('rect', { x: side * 286 - 47, y: -160, width: 94, height: 178, rx: 38, fill: '#17131a', stroke: s.hair_shade, 'stroke-width': 12, filter: 'url(#depth)' }, g);
+          this.el('rect', { x: side * 286 - 31, y: -142, width: 62, height: 140, rx: 26, fill: s.accent, opacity: .72 }, g);
+          this.el('path', { d: `M${side * 274} -170 L${side * 254} -216`, stroke: s.accent, 'stroke-width': 18, 'stroke-linecap': 'round' }, g);
+        }
+        this.el('path', { d: 'M286 -6 Q304 96 184 126', ...line, 'stroke-width': 9 }, g);
+        this.el('rect', { x: 148, y: 112, width: 48, height: 25, rx: 12, fill: '#17131a', stroke: s.accent, 'stroke-width': 5 }, g);
         break;
       case 'cap':
-        this.el('path', { d: 'M-250 -210 Q-180 -382 82 -358 Q220 -338 252 -214 Z', fill: '#18281b', stroke: s.accent, 'stroke-width': 8 }, g);
-        this.el('path', { d: 'M-70 -222 Q160 -250 314 -180 Q154 -152 -44 -178 Z', fill: '#18281b', stroke: s.accent, 'stroke-width': 7 }, g);
+        // Obi: fitted six-panel crown, seam construction and a brim with thickness.
+        this.el('path', { d: 'M-268 -202 Q-220 -398 28 -390 Q218 -380 266 -210 Q70 -252 -268 -202 Z', fill: '#171630', stroke: '#080611', 'stroke-width': 14, filter: 'url(#depth)' }, g);
+        this.el('path', { d: 'M24 -386 Q22 -294 18 -228 M-202 -316 Q-104 -282 18 -228 M212 -306 Q126 -274 18 -228', fill: 'none', stroke: s.accent, 'stroke-width': 6, opacity: .68 }, g);
+        this.el('path', { d: 'M-76 -224 Q142 -272 330 -188 Q170 -140 -58 -174 Z', fill: '#111027', stroke: '#080611', 'stroke-width': 15, filter: 'url(#depth)' }, g);
+        this.el('path', { d: 'M-54 -207 Q142 -246 292 -190 Q142 -178 -48 -181 Z', fill: s.accent, opacity: .22 }, g);
+        this.el('path', { d: 'M0 -330 l34 34 l-34 34 l-34 -34 Z', fill: 'none', stroke: s.accent, 'stroke-width': 8 }, g);
+        // Presenter headset sits over the cap with visible hinges and boom mic.
+        this.el('path', { d: 'M-276 -146 Q-242 -410 18 -430 Q248 -414 286 -146', fill: 'none', stroke: '#111513', 'stroke-width': 30, 'stroke-linecap': 'round' }, g);
+        for (const side of [-1, 1]) this.el('rect', { x: side * 285 - 40, y: -158, width: 80, height: 158, rx: 32, fill: '#111513', stroke: s.accent, 'stroke-width': 8 }, g);
+        this.el('path', { d: 'M286 -10 Q300 88 184 116', ...line, 'stroke-width': 8 }, g);
+        this.el('rect', { x: 151, y: 104, width: 46, height: 24, rx: 12, fill: '#111513', stroke: s.accent, 'stroke-width': 4 }, g);
         break;
     }
     this.accessory = g;
@@ -387,7 +440,12 @@ export class FaceRenderer {
 
   setThinking(on) {
     this.thinking = on;
-    if (on) this.applyEmotion('thinking');
+    if (on) {
+      this.applyEmotion('thinking');
+      this.nextSaccade = 0;
+    } else if (this.emotion === 'thinking') {
+      this.applyEmotion(this.spec?.resting || 'neutral');
+    }
   }
 
   /** Drive the mouth from a viseme timeline. Used when there is no analyser. */
@@ -437,12 +495,20 @@ export class FaceRenderer {
   }
 
   stepGaze(dt) {
+    if (this.thinking) {
+      // Look up and search from side to side, like the character is working through
+      // an answer. This is continuous movement, not a frozen "thinking" expression.
+      this.gaze.x = Math.sin(this.clock * 1.7) * 0.48;
+      this.gaze.y = -0.42 + Math.sin(this.clock * 0.9) * 0.06;
+    }
     if (this.clock >= this.nextSaccade) {
       // Idle eyes wander; a fixed stare is what makes a rendered face uncanny.
       // Restless hosts wander further and more often.
       const drift = this.spec.gaze_drift;
-      this.gaze.x = (Math.random() * 2 - 1) * 0.55 * drift;
-      this.gaze.y = (Math.random() * 2 - 1) * 0.35 * drift;
+      if (!this.thinking) {
+        this.gaze.x = (Math.random() * 2 - 1) * 0.55 * drift;
+        this.gaze.y = (Math.random() * 2 - 1) * 0.35 * drift;
+      }
       if (this.listening) {
         // While listening, keep coming back to the visitor rather than drifting off.
         this.gaze.x *= 0.35;
@@ -516,7 +582,13 @@ export class FaceRenderer {
 
   stepValues(dt) {
     for (const key of ['eye', 'squint', 'brow', 'lift', 'curve', 'glow', 'tilt', 'bob']) {
-      this.now[key] = approach(this.now[key], this.want[key], 7, dt);
+      let target = this.want[key];
+      if (this.thinking) {
+        if (key === 'tilt') target += Math.sin(this.clock * 1.4) * 2.5;
+        if (key === 'lift') target += (Math.sin(this.clock * 2.2) + 1) * 0.10;
+        if (key === 'glow') target += Math.sin(this.clock * 2.8) * 0.08;
+      }
+      this.now[key] = approach(this.now[key], target, 7, dt);
     }
     this.now.breathe += dt * 1.1 * (this.now.bob || 1);
   }
@@ -542,8 +614,9 @@ export class FaceRenderer {
     if (this.hairBack) this.hairBack.setAttribute('transform', `rotate(${(sway * .10).toFixed(2)})`);
     if (this.hairFront) this.hairFront.setAttribute('transform', `translate(0 ${(-bob * .12).toFixed(2)})`);
     if (this.accessory) this.accessory.setAttribute('transform', `translate(0 ${(-bob * .16).toFixed(2)})`);
+    if (this.bust) this.bust.setAttribute('transform', `translate(0 330) scale(${(1 + Math.sin(n.breathe) * .006).toFixed(4)} ${(1 + Math.sin(n.breathe) * .012).toFixed(4)})`);
     if (this.cheeks) {
-      // Blush follows how warm the expression is, so Kaede goes pink exactly when
+      // Blush follows how warm the expression is, so a host goes pink exactly when
       // she is denying that she is impressed.
       const warm = this.emotion === 'happy' || this.emotion === 'tender' || this.emotion === 'annoyed';
       this.cheeks.setAttribute('opacity', approach(+this.cheeks.getAttribute('opacity'), warm ? 0.85 : 0.15, 0.08, 1).toFixed(3));
@@ -587,8 +660,8 @@ export class FaceRenderer {
       // what separates worry from anger, and both use the same two rectangles.
       const angle = -n.brow * eye.side * 0.6;
       const rise = -size * (1.9 + n.lift * 0.5 + clamp(n.brow, -20, 20) * 0.02);
-      eye.brow.setAttribute('y', rise.toFixed(1));
-      eye.brow.setAttribute('transform', `rotate(${angle.toFixed(2)} 0 ${rise.toFixed(1)})`);
+      const browBase = -size * 1.9;
+      eye.brow.setAttribute('transform', `translate(0 ${(rise - browBase).toFixed(1)}) rotate(${angle.toFixed(2)} 0 ${browBase.toFixed(1)})`);
       eye.brow.setAttribute('opacity', 0.9);
     }
   }
@@ -690,7 +763,7 @@ export class FaceRenderer {
       fx.scanlines.setAttribute('opacity', (0.10 + n.glow * 0.10).toFixed(3));
     }
     if (fx.staticBand) {
-      // Pixel's corrupted-frame band. Only when actually glitching, and rarely —
+      // Corrupted-frame expression band. Only when actually glitching, and rarely —
       // constant static stops reading as an error and starts reading as texture.
       const on = this.emotion === 'glitch' && Math.random() < 0.06;
       fx.staticBand.setAttribute('opacity', on ? 0.5 : 0);

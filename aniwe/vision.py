@@ -329,7 +329,7 @@ _MAX_WORDS = {
     "compliment": 22,
     "suggestion": 22,
     "follow_up_question": 16,
-    "spoken_response": 80,
+    "spoken_response": 25,
 }
 _MAX_REASON_WORDS = 16
 
@@ -403,7 +403,7 @@ def _normalize(result: dict[str, Any]) -> dict[str, Any]:
         "reason": "",
         "compliment": "There is real effort visible here.",
         "suggestion": "Keep building — this is a strong base.",
-        "follow_up_question": "What was the hardest part to make?",
+        "follow_up_question": "Which part of this look do you like most?",
         "spoken_response": "",
     }
     for key, value in defaults.items():
@@ -513,7 +513,7 @@ def warm_up(
             content = _post("ollama", payload, backends.cloud_timeout())
         else:
             raise
-    reply = content.strip()
+    reply = _naturalize_spoken_reply(content)
     # The shutter is about to fire. A trailing question would be asked and abandoned
     # in the same breath, which is the same defect `converse` guards on its last turn.
     return _drop_trailing_question(reply) if final else reply
@@ -554,10 +554,32 @@ def converse(
             content = _post("ollama", payload, backends.cloud_timeout())
         else:
             raise
-    return _drop_trailing_question(content.strip()) if last_turn else content.strip()
+    reply = _naturalize_spoken_reply(content)
+    return _drop_trailing_question(reply) if last_turn else reply
 
 
 _SENTENCE_END = re.compile(r"(?<=[.!?…])\s+")
+_ASSISTANT_OPENER = re.compile(
+    r"^(?:(?:um+|uh+|erm+|hmm+)[,.:;!? —–-]+|"
+    r"(?:one moment|give me (?:one )?second|hold on)[,.:;!? —–-]*|"
+    r"as an ai(?: language model)?[,.:;!? -]*|"
+    r"(?:that(?:'s| is)|what) a (?:great|good|wonderful) question[.!,:; -]*|"
+    r"i (?:really )?appreciate you sharing(?: that)?[.!,:; -]*|"
+    r"based on what i can see[,.:;!? -]*)",
+    re.IGNORECASE,
+)
+
+
+def _naturalize_spoken_reply(reply: str) -> str:
+    """Remove stock chatbot openings even when a model ignores the prompt."""
+    clean = " ".join(str(reply).split()).strip()
+    original = clean
+    while clean:
+        changed = _ASSISTANT_OPENER.sub("", clean, count=1).lstrip()
+        if changed == clean:
+            break
+        clean = changed
+    return clean or original
 
 
 def _drop_trailing_question(reply: str) -> str:
@@ -568,7 +590,7 @@ def _drop_trailing_question(reply: str) -> str:
     goodbye without waiting, which reads as not listening.
 
     Only the trailing run of questions goes. Interior ones stay, because several of
-    the hosts think out loud in rhetorical questions — strip those from Obi or Rin-Rin
+    the hosts think out loud in rhetorical questions — strip those from a host
     and you get a line with the energy cut out of the middle.
     """
     stripped = reply.strip()

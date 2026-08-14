@@ -16,6 +16,16 @@ import threading
 _model = None
 _model_lock = threading.Lock()
 
+# This is context, not a transcript to copy. It keeps the small English model inside
+# the vocabulary visitors actually use instead of inventing foreign-looking syllables
+# when it hears Nigerian Pidgin or a short answer in a noisy room.
+_CONTEXT = (
+    "A Nigerian anime cosplay booth conversation in English and Nigerian Pidgin. "
+    "Common replies include: yes, no, you got it right, that is right, the hair, "
+    "the wig, the costume, the makeup, the pose, omo, abeg, wetin, wey, sheybi, "
+    "wahala, chai, naija, cosplay, anime, sugoi, yabai, nani, daijoubu, kawaii."
+)
+
 
 def model_size() -> str:
     """base is right for a CPU-only laptop. Use small if you have cores spare."""
@@ -58,7 +68,25 @@ def transcribe(audio_bytes: bytes) -> str:
     segments, _info = model.transcribe(
         io.BytesIO(audio_bytes),
         language=os.getenv("WHISPER_LANGUAGE", "en"),
-        beam_size=1,  # greedy, much faster, fine for one-liners
-        vad_filter=True,  # trims the silence around a push-to-talk take
+        beam_size=5,  # short replies need enough search to avoid random syllables
+        initial_prompt=_CONTEXT,
+        condition_on_previous_text=False,
+        temperature=0.0,
+        vad_filter=True,
+        # A convention crowd contains short cheers, bumps, and music peaks. Require a
+        # real speech-shaped region before Whisper decodes it, while keeping enough
+        # trailing silence for Nigerian conversational pacing.
+        vad_parameters={
+            "threshold": 0.60,
+            "min_speech_duration_ms": 300,
+            "min_silence_duration_ms": 500,
+            # Preserve word onsets/ends around the browser's already-trimmed clip.
+            "speech_pad_ms": 350,
+        },
+        hotwords=(
+            "omo abeg wetin wey sheybi wahala chai naija cosplay anime "
+            "hair wig costume outfit prop accessories makeup colour styling pose "
+            "sugoi yabai nani daijoubu kawaii ikuzo"
+        ),
     )
     return " ".join(segment.text.strip() for segment in segments).strip()

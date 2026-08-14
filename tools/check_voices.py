@@ -1,22 +1,24 @@
-"""Show which ElevenLabs voices this account can actually use.
+"""List and shortlist ElevenLabs voices available to the Aniwe booth.
 
-Each host in the roster ships with a hardcoded premade voice ID so that ten
-characters do not all sound like the same person. Premade IDs move around between
-plans, though, and a voice your account cannot reach silently falls back to the
-house voice — which is exactly the "everyone sounds the same" problem we were
-fixing. This tells you before the convention rather than during it.
+Run from the project root:
 
     .venv\\Scripts\\python.exe tools\\check_voices.py
+
+The API key needs the ElevenLabs ``voices_read`` permission. Speech generation
+uses a separate permission, so a key can speak successfully while this check is
+still forbidden.
 """
+
+from __future__ import annotations
 
 import os
 import pathlib
 import sys
+from typing import Any
 
 import requests
 from dotenv import load_dotenv
 
-# Run from tools/, so put the project root on the path before importing aniwe.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from aniwe import tts
@@ -26,62 +28,101 @@ from aniwe.secrets import load_local_secrets
 load_dotenv()
 load_local_secrets()
 
-VOICES_URL = "https://api.elevenlabs.io/v1/voices"
+VOICES_URL = "https://api.elevenlabs.io/v2/voices"
+NIGERIAN_TERMS = ("nigeria", "nigerian", "west african", "african")
 
 
-def fetch_voices(api_key: str) -> dict[str, str]:
-    """Returns {voice_id: name} for every voice this key can use."""
-    response = requests.get(VOICES_URL, headers={"xi-api-key": api_key}, timeout=20)
-    response.raise_for_status()
-    return {
-        voice["voice_id"]: voice.get("name", "?")
-        for voice in response.json().get("voices", [])
-    }
+def fetch_voices(api_key: str) -> list[dict[str, Any]]:
+    """Return every voice visible to this key using the current v2 endpoint."""
+    voices: list[dict[str, Any]] = []
+    cursor = ""
+    while True:
+        params = {"page_size": 100, "include_total_count": "true"}
+        if cursor:
+            params["next_page_token"] = cursor
+        response = requests.get(
+            VOICES_URL,
+            headers={"xi-api-key": api_key},
+            params=params,
+            timeout=20,
+        )
+        if response.status_code == 401 and "voices_read" in response.text:
+            raise PermissionError(
+                "This key needs the ElevenLabs 'voices_read' permission. "
+                "Enable it under Developers > API Keys, then run this again."
+            )
+        response.raise_for_status()
+        payload = response.json()
+        voices.extend(payload.get("voices", []))
+        if not payload.get("has_more"):
+            return voices
+        cursor = str(payload.get("next_page_token") or "")
+        if not cursor:
+            return voices
+
+
+def _details(voice: dict[str, Any]) -> str:
+    labels = voice.get("labels") or {}
+    values = [
+        voice.get("name", ""),
+        labels.get("accent", ""),
+        labels.get("gender", ""),
+        labels.get("age", ""),
+        labels.get("use_case", ""),
+        voice.get("description", ""),
+    ]
+    return " | ".join(str(value) for value in values if value).lower()
+
+
+def nigerian_candidates(voices: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Prefer explicit Nigerian labels, with African as a reviewable fallback."""
+    return [voice for voice in voices if any(term in _details(voice) for term in NIGERIAN_TERMS)]
+
+
+def _print_voice(voice: dict[str, Any]) -> None:
+    labels = voice.get("labels") or {}
+    traits = ", ".join(
+        str(labels[key]) for key in ("accent", "gender", "age", "use_case") if labels.get(key)
+    )
+    print(f"  {voice.get('name', '?'):<24} {voice.get('voice_id', '?')}  {traits or 'unlabelled'}")
 
 
 def main() -> int:
     api_key = os.getenv("ELEVENLABS_API_KEY", "").strip()
     if not api_key:
         print("No ELEVENLABS_API_KEY found (checked .env and API/elevenlab.txt).")
-        print("The booth still talks — it just uses the laptop voice.")
         return 1
 
     print(f"Model: {tts.model_id()}")
-    if tts.supports_tags():
-        print("  Audio tags ON — [laughs] and [sighs] will be performed.")
-    else:
-        print("  Audio tags OFF — set ELEVENLABS_MODEL=eleven_v3 to unlock laughs.")
-    print()
-
+    print(f"Audio tags: {'ON' if tts.supports_tags() else 'OFF'}")
     try:
-        available = fetch_voices(api_key)
+        voices = fetch_voices(api_key)
     except Exception as exc:
         print(f"Could not list voices: {exc}")
         return 1
 
-    print(f"{len(available)} voice(s) available on this account:")
-    for voice_id, name in sorted(available.items(), key=lambda item: item[1].lower()):
-        print(f"  {name:<24} {voice_id}")
+    candidates = nigerian_candidates(voices)
+    print(f"\nNigerian/African shortlist ({len(candidates)} of {len(voices)} available):")
+    for voice in sorted(candidates, key=lambda item: str(item.get("name", "")).lower()):
+        _print_voice(voice)
+    if not candidates:
+        print("  No labelled candidates found. Add Nigerian voices from Voice Library first.")
 
-    print()
-    print("Host assignments:")
+    available = {str(voice.get("voice_id")): voice for voice in voices}
+    print("\nHost assignments:")
     missing = []
     for persona in ROSTER:
         voice_id = tts.voice_for(persona)
-        name = available.get(voice_id)
-        mark = "ok " if name else "MISSING"
-        print(f"  {mark} {persona.name:<16} {voice_id}  {name or '— will fall back'}")
-        if not name:
+        voice = available.get(voice_id)
+        print(f"  {'ok' if voice else 'MISSING':<7} {persona.name:<10} {voice_id}  "
+              f"{voice.get('name') if voice else 'will use the fallback voice'}")
+        if not voice:
             missing.append(persona.id)
 
-    print()
     if missing:
-        print(f"{len(missing)} host(s) will share the house voice: {', '.join(missing)}")
-        print("Fix by setting ANIWE_VOICE_<ID> in .env to an ID from the list above,")
-        print("e.g. ANIWE_VOICE_OBI=<voice_id>.")
+        print("\nSet ANIWE_VOICE_OBI and ANIWE_VOICE_AMARA in .env after auditioning.")
         return 1
-
-    print("Every host has its own voice.")
+    print("\nBoth Aniwe hosts have accessible, distinct voices.")
     return 0
 
 

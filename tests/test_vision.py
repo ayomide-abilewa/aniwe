@@ -14,6 +14,7 @@ from aniwe.vision import (
     RESULT_SCHEMA,
     _drop_trailing_question,
     _model_candidates,
+    _naturalize_spoken_reply,
     _normalize,
     _parse_json,
     _payload_variants,
@@ -354,6 +355,22 @@ def test_multiple_trailing_questions_all_go():
 def test_whitespace_and_empty_are_safe():
     assert _drop_trailing_question("") == ""
     assert _drop_trailing_question("   ") == ""
+
+
+@pytest.mark.parametrize(
+    "reply, expected",
+    [
+        ("As an AI, I like that wig.", "I like that wig."),
+        ("That's a great question. The seams fought back, abi?", "The seams fought back, abi?"),
+        ("I appreciate you sharing that. That prop is clean.", "That prop is clean."),
+        ("Based on what I can see, the colors land.", "the colors land."),
+        ("Um, omo, that wig clean well well.", "omo, that wig clean well well."),
+        ("Hmm—abeg tell me how you made it.", "abeg tell me how you made it."),
+        ("Omo, that cape has presence!", "Omo, that cape has presence!"),
+    ],
+)
+def test_spoken_replies_drop_assistant_filler(reply, expected):
+    assert _naturalize_spoken_reply(reply) == expected
 
 
 # --- warm_up ----------------------------------------------------------------
