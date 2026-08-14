@@ -1,0 +1,597 @@
+/* The booth's one stylesheet.
+ *
+ * Layout rule for the whole thing: the face owns the viewport and everything else is
+ * an overlay that appears for as long as it is useful and then leaves. Nothing here
+ * is allowed to sit permanently in front of the face except the host's name and the
+ * two session controls.
+ *
+ * Colours come from the host. `--bg-a`, `--bg-b` and `--accent` are set on <body> by
+ * app.js every time the character changes, so a swap repaints the room, not just the
+ * head.
+ */
+
+:root {
+  --bg-a: #151a24;
+  --bg-b: #08060c;
+  --accent: #8fb6ff;
+  --ink: #f4f7ff;
+  --fade: 620ms cubic-bezier(.22, 1, .36, 1);
+  --panel: rgba(10, 10, 18, .62);
+  --edge: rgba(255, 255, 255, .14);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg-b);
+  color: var(--ink);
+  font: 400 16px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  /* Two-stop wash behind the head. The transition is slow on purpose — a hard cut
+     between hosts looks like a page load rather than a character change. */
+  background:
+    radial-gradient(120% 90% at 50% 32%, var(--bg-a) 0%, var(--bg-b) 72%),
+    var(--bg-b);
+  transition: background 900ms ease;
+}
+
+#shell {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+/* --- The face ------------------------------------------------------------- */
+
+.face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  /* Nudged up: the caption lives underneath, and a face centred in the viewport
+     ends up looking low once there is text below it. */
+  padding-bottom: 7vh;
+}
+
+.face-svg {
+  width: min(92vmin, 100%);
+  height: min(92vmin, 100%);
+  /* The head is lit from its own accent. Cheaper and steadier than an SVG filter
+     on the whole tree, which drops frames on integrated graphics. */
+  filter: drop-shadow(0 24px 60px rgba(0, 0, 0, .55));
+}
+
+/* Shrink the face when the score card is out, so they are not fighting. */
+#shell.rated .face { transform: translateX(-13vw) scale(.82); }
+.face { transition: transform var(--fade); }
+
+@media (max-width: 900px) {
+  #shell.rated .face { transform: translateY(-16vh) scale(.62); }
+}
+
+/* --- Chrome --------------------------------------------------------------- */
+
+#host, #controls {
+  position: absolute;
+  top: max(18px, env(safe-area-inset-top));
+  opacity: 0;
+  transition: opacity var(--fade);
+  pointer-events: none;
+  z-index: 5;
+}
+#shell.live #host, #shell.live #controls { opacity: 1; pointer-events: auto; }
+
+#host { left: 24px; }
+#hostName {
+  font-size: 20px; font-weight: 650; letter-spacing: .01em;
+  color: var(--accent);
+}
+#hostRole {
+  font-size: 12.5px; letter-spacing: .16em; text-transform: uppercase;
+  color: rgba(255, 255, 255, .42);
+}
+
+#controls { right: 24px; display: flex; gap: 10px; }
+#oauBrand {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  right: 24px;
+  z-index: 21;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 11px 7px 7px;
+  color: rgba(255, 255, 255, .9);
+  background: rgba(4, 7, 32, .58);
+  border: 1px solid rgba(255, 216, 52, .28);
+  border-radius: 15px;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, .3);
+}
+#oauBrand img { width: 49px; height: 49px; object-fit: contain; }
+#oauBrand span { display: grid; line-height: 1.1; }
+#oauBrand b { color: #ffd936; font-size: 15px; letter-spacing: .09em; }
+#oauBrand small { margin-top: 3px; font-size: 9px; letter-spacing: .035em; color: rgba(255, 255, 255, .62); }
+#shell.live #controls { top: max(85px, calc(env(safe-area-inset-top) + 72px)); }
+
+@media (max-width: 650px) {
+  #oauBrand span { display: none; }
+  #oauBrand { padding: 5px; border-radius: 12px; }
+  #oauBrand img { width: 42px; height: 42px; }
+  #shell.live #controls { top: max(72px, calc(env(safe-area-inset-top) + 58px)); }
+}
+#controls button {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 9px 15px 9px 12px;
+  font: inherit; font-size: 13px;
+  color: rgba(255, 255, 255, .68);
+  background: rgba(255, 255, 255, .05);
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 180ms, color 180ms, border-color 180ms;
+}
+#controls button:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, .12);
+  border-color: rgba(255, 255, 255, .3);
+}
+#controls svg {
+  width: 15px; height: 15px; fill: none;
+  stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+
+/* --- What is being said --------------------------------------------------- */
+
+.caption {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(90px, 13vh, 150px);
+  transform: translate(-50%, 12px);
+  width: min(880px, 88vw);
+  padding: 0 8px;
+  text-align: center;
+  font-size: clamp(19px, 2.5vw, 30px);
+  font-weight: 500;
+  line-height: 1.38;
+  letter-spacing: -.005em;
+  text-shadow: 0 2px 24px rgba(0, 0, 0, .85), 0 1px 3px rgba(0, 0, 0, .9);
+  opacity: 0;
+  transition: opacity 260ms, transform 260ms;
+  pointer-events: none;
+  z-index: 4;
+}
+.caption.on { opacity: 1; transform: translate(-50%, 0); }
+/* Non-dialogue progress and transcription status. */
+.caption.muted { opacity: .48; font-style: italic; font-size: clamp(17px, 2vw, 23px); }
+
+.heard {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(52px, 7.5vh, 88px);
+  transform: translate(-50%, 8px);
+  max-width: min(680px, 84vw);
+  padding: 7px 14px;
+  font-size: 14px;
+  color: rgba(255, 255, 255, .76);
+  background: rgba(4, 8, 12, .58);
+  border: 1px solid rgba(255, 255, 255, .12);
+  border-radius: 999px;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 300ms, transform 300ms;
+  pointer-events: none;
+  z-index: 4;
+}
+.heard.on { opacity: 1; transform: translate(-50%, 0); }
+
+/* --- Mic state ------------------------------------------------------------ */
+
+#mic {
+  position: absolute;
+  left: 50%;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex; align-items: center; gap: 9px;
+  padding: 7px 16px 7px 13px;
+  font-size: 12px; letter-spacing: .13em; text-transform: uppercase;
+  color: rgba(255, 255, 255, .5);
+  background: rgba(0, 0, 0, .3);
+  border: 1px solid rgba(255, 255, 255, .07);
+  border-radius: 999px;
+  opacity: 0;
+  transition: opacity 300ms;
+  z-index: 5;
+}
+#shell.live #mic { opacity: 1; }
+#mic[data-state="idle"] { opacity: 0; }
+
+#mic .dot {
+  width: 9px; height: 9px; border-radius: 50%;
+  background: rgba(255, 255, 255, .3);
+  transition: background 200ms, box-shadow 200ms;
+}
+/* Listening pulses; hearing is solid. The difference has to be readable from a
+   metre away by someone who has never seen this before. */
+#mic[data-state="listening"] .dot {
+  background: var(--accent);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+#mic[data-state="hearing"] .dot {
+  background: #4ade80;
+  box-shadow: 0 0 0 5px rgba(74, 222, 128, .18);
+}
+#mic[data-state="thinking"] .dot {
+  background: #fbbf24;
+  animation: pulse .8s ease-in-out infinite;
+}
+#mic[data-state="off"] .dot { background: #ef4444; }
+
+@keyframes pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, .22); opacity: .75; }
+  50%      { box-shadow: 0 0 0 9px rgba(255, 255, 255, 0); opacity: 1; }
+}
+
+/* Typed input only exists when the mic could not be opened. */
+.typed {
+  position: absolute;
+  left: 50%; bottom: 62px;
+  transform: translateX(-50%);
+  width: min(560px, 86vw);
+  display: none;
+  z-index: 6;
+}
+.typed.on { display: block; }
+.typed input {
+  width: 100%;
+  padding: 13px 20px;
+  font: inherit;
+  color: var(--ink);
+  background: rgba(0, 0, 0, .45);
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  outline: none;
+}
+.typed input:focus { border-color: var(--accent); }
+
+/* --- Panels --------------------------------------------------------------- */
+
+.panel {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(78px, 11vh, 130px);
+  transform: translate(-50%, 22px);
+  z-index: 7;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--fade), transform var(--fade);
+  text-align: center;
+}
+.panel.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+
+/* --- Camera --------------------------------------------------------------- */
+
+.camera {
+  bottom: 50%;
+  transform: translate(-50%, 50%) scale(.96);
+  padding: 18px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 26px;
+  backdrop-filter: blur(20px);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, .6);
+}
+.camera.on { transform: translate(-50%, 50%) scale(1); }
+
+.camWrap {
+  position: relative;
+  width: min(560px, 84vw);
+  aspect-ratio: 4 / 3;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #05060a;
+}
+#cam {
+  width: 100%; height: 100%;
+  object-fit: cover;
+  /* Mirrored, because an unmirrored preview of your own face is disorienting when
+     you are trying to fix a wig. The captured frame is not mirrored. */
+  transform: scaleX(-1);
+}
+#cam.hidden { display: none; }
+
+#countdown {
+  position: absolute; inset: 0;
+  display: grid; place-items: center;
+  font-size: 132px; font-weight: 800;
+  color: #fff;
+  text-shadow: 0 6px 40px rgba(0, 0, 0, .8);
+  pointer-events: none;
+}
+#countdown:not(:empty) { animation: count 700ms ease-out; }
+/* The shot lamp that replaced the 3-2-1. Words, not digits, so it reads as the host
+   telling you rather than a timer running out — and sized to fit one. */
+#countdown.cue {
+  font-size: 30px; font-weight: 700; letter-spacing: .04em;
+  align-content: end; padding-bottom: 22px;
+  text-transform: uppercase;
+}
+@keyframes count {
+  from { transform: scale(1.7); opacity: 0; }
+  40%  { transform: scale(1);   opacity: 1; }
+  to   { transform: scale(.92); opacity: .6; }
+}
+
+#camNote {
+  margin: 14px 0 12px;
+  font-size: 14.5px;
+  color: rgba(255, 255, 255, .58);
+}
+.camButtons { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+
+button.primary, button.ghost {
+  font: inherit; font-size: 15px; font-weight: 550;
+  padding: 12px 26px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: transform 140ms, background 180ms, border-color 180ms, opacity 180ms;
+}
+button.primary {
+  color: #08060c;
+  background: var(--accent);
+  border: 1px solid transparent;
+}
+button.ghost {
+  color: rgba(255, 255, 255, .74);
+  background: transparent;
+  border: 1px solid var(--edge);
+}
+button.primary:hover, button.ghost:hover { transform: translateY(-1px); }
+button.ghost:hover { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .3); }
+button:disabled { opacity: .4; cursor: default; transform: none; }
+
+.closing p {
+  margin: 0;
+  padding: 16px 30px;
+  font-size: 19px;
+  color: rgba(255, 255, 255, .78);
+  background: var(--panel);
+  border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 20px;
+  backdrop-filter: blur(14px);
+}
+#mic .meter {
+  width: 48px;
+  height: 4px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, .12);
+  border-radius: 999px;
+}
+#mic .meter i {
+  display: block;
+  width: calc(var(--mic-level, .04) * 100%);
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
+  transition: width 70ms linear, background 180ms;
+}
+#mic[data-state="hearing"] .meter i { background: #4ade80; }
+#mic[data-state="thinking"] .meter i {
+  width: 28%;
+  background: #fbbf24;
+  animation: meterThink 1s ease-in-out infinite;
+}
+#mic[data-state="off"] .meter i { width: 100%; background: #ef4444; }
+
+@keyframes meterThink {
+  0%, 100% { transform: translateX(-20%); }
+  50% { transform: translateX(280%); }
+}
+.closing button { margin-top: 14px; }
+[hidden] { display: none !important; }
+
+/* --- Score card ----------------------------------------------------------- */
+
+#scores {
+  position: absolute;
+  right: 3vw;
+  top: 50%;
+  transform: translate(40px, -50%);
+  width: min(400px, 90vw);
+  max-height: 84vh;
+  overflow-y: auto;
+  padding: 22px 24px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 24px;
+  backdrop-filter: blur(22px);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, .55);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--fade), transform var(--fade);
+  z-index: 6;
+  scrollbar-width: thin;
+}
+#scores.on { opacity: 1; transform: translate(0, -50%); pointer-events: auto; }
+
+.rank { display: flex; align-items: baseline; gap: 14px; }
+.letter {
+  font-size: 62px; font-weight: 800; line-height: 1;
+  color: var(--accent);
+  text-shadow: 0 0 34px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.num { font-size: 30px; font-weight: 650; color: rgba(255, 255, 255, .9); }
+.num small { font-size: 15px; color: rgba(255, 255, 255, .35); font-weight: 400; }
+
+.tag {
+  margin-top: 2px;
+  font-size: 13px; letter-spacing: .15em; text-transform: uppercase;
+  color: rgba(255, 255, 255, .45);
+}
+.char {
+  margin: 12px 0 16px;
+  font-size: 19px; font-weight: 600;
+  color: #fff;
+}
+
+.rows { display: grid; gap: 9px; }
+.row {
+  display: grid;
+  grid-template-columns: 96px 1fr 26px;
+  grid-template-areas: "label bar score" "why why why";
+  align-items: center;
+  gap: 3px 10px;
+}
+.rowLabel {
+  grid-area: label;
+  font-size: 12px; letter-spacing: .04em;
+  color: rgba(255, 255, 255, .55);
+}
+.bar {
+  grid-area: bar;
+  height: 6px; border-radius: 3px;
+  background: rgba(255, 255, 255, .09);
+  overflow: hidden;
+}
+.bar i {
+  display: block; height: 100%;
+  background: var(--accent);
+  border-radius: 3px;
+  /* Bars fill in as the host speaks the verdict, rather than snapping to length. */
+  animation: fill 900ms cubic-bezier(.22, 1, .36, 1) both;
+}
+@keyframes fill { from { width: 0 !important; } }
+
+.rowScore { grid-area: score; font-size: 13px; font-weight: 650; text-align: right; }
+.rowWhy {
+  grid-area: why;
+  font-size: 12px; line-height: 1.45;
+  color: rgba(255, 255, 255, .38);
+  padding-left: 106px;
+}
+.row.best .bar i { background: #4ade80; }
+.row.best .rowLabel, .row.best .rowScore { color: #4ade80; }
+.row.worst .bar i { background: #fb923c; }
+.row.worst .rowLabel, .row.worst .rowScore { color: #fb923c; }
+
+.notes {
+  margin-top: 18px; padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+  font-size: 13.5px; line-height: 1.5;
+  color: rgba(255, 255, 255, .68);
+}
+.notes p { margin: 0 0 8px; }
+.notes b {
+  display: block;
+  font-size: 11px; letter-spacing: .13em; text-transform: uppercase;
+  color: rgba(255, 255, 255, .32);
+  font-weight: 600;
+}
+.meta {
+  margin-top: 12px;
+  font-size: 10.5px; letter-spacing: .06em;
+  color: rgba(255, 255, 255, .2);
+}
+
+/* --- Splash --------------------------------------------------------------- */
+
+#splash {
+  position: absolute; inset: 0;
+  display: grid; place-content: center; justify-items: center;
+  gap: 4px;
+  text-align: center;
+  background: radial-gradient(80% 60% at 50% 50%, rgba(8, 6, 12, .5), rgba(8, 6, 12, .93));
+  backdrop-filter: blur(3px);
+  z-index: 20;
+  transition: opacity var(--fade), visibility var(--fade);
+}
+#shell.live #splash { opacity: 0; visibility: hidden; }
+
+#splash h1 {
+  margin: 0;
+  font-size: clamp(56px, 11vw, 116px);
+  font-weight: 800;
+  letter-spacing: -.045em;
+  background: linear-gradient(180deg, #fff 20%, rgba(255, 255, 255, .38));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+#splash .sub {
+  margin: 0 0 34px;
+  font-size: 13px; letter-spacing: .38em; text-transform: uppercase;
+  color: rgba(255, 255, 255, .38);
+}
+.startChoices { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.startChoices button {
+  font: inherit; font-size: 17px; font-weight: 600;
+  padding: 16px 30px;
+  color: #08060c;
+  background: #fff;
+  border: none; border-radius: 999px;
+  cursor: pointer;
+  transition: transform 160ms, box-shadow 160ms;
+  box-shadow: 0 12px 44px rgba(255, 255, 255, .16);
+}
+.startChoices button:hover { transform: translateY(-2px); box-shadow: 0 18px 56px rgba(255, 255, 255, .24); }
+.startChoices button:disabled { opacity: .45; transform: none; cursor: wait; }
+#uploadStartBtn { color: #fff; background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .25); }
+
+#splash .fine {
+  margin: 26px 0 0;
+  max-width: 420px;
+  font-size: 13px; line-height: 1.6;
+  color: rgba(255, 255, 255, .3);
+}
+.diag {
+  position: absolute; bottom: 22px; left: 0; right: 0;
+  font-size: 11px; letter-spacing: .06em;
+  color: rgba(255, 255, 255, .22);
+}
+
+/* --- Flash and toast ------------------------------------------------------ */
+
+#flash {
+  position: absolute; inset: 0;
+  background: #fff;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 30;
+}
+#flash.go { animation: flash 320ms ease-out; }
+@keyframes flash { from { opacity: .92; } to { opacity: 0; } }
+
+#toast {
+  position: absolute;
+  left: 50%; top: max(20px, env(safe-area-inset-top));
+  transform: translate(-50%, -18px);
+  max-width: min(560px, 88vw);
+  padding: 11px 20px;
+  font-size: 13.5px;
+  color: rgba(255, 255, 255, .82);
+  background: rgba(20, 20, 30, .88);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  backdrop-filter: blur(14px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 240ms, transform 240ms;
+  z-index: 40;
+}
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+#toast.bad { border-color: rgba(239, 68, 68, .5); color: #fecaca; }
+
+/* Respect the setting, but the face still has to be a face — blink and lip sync are
+   the content here, not decoration. Only the incidental motion goes. */
+@media (prefers-reduced-motion: reduce) {
+  .face, #scores, .panel, #splash { transition-duration: 1ms; }
+  .bar i, #countdown:not(:empty) { animation: none; }
+  #mic .dot { animation: none !important; }
+}

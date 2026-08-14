@@ -1,0 +1,6 @@
+streamlit>=1.40,<2
+requests>=2.32,<3
+python-dotenv>=1.0,<2
+pillow>=10,<14
+faster-whisper>=1.1,<2
+piper-tts>=1.2,<2

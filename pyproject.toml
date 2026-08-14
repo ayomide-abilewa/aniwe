@@ -1,0 +1,41 @@
+# Tooling config only.
+#
+# Runtime dependencies live in requirements.txt (ranges, for a fresh install) and
+# requirements.lock.txt (exact, for the machine that goes to the event). Deliberately
+# not duplicated here — one list that drifts is worse than no list.
+
+[project]
+name = "aniwe"
+version = "0.1.0"
+description = "Voice-interactive anime cosplay host for Aniwe Project Nigeria"
+# 3.13 is untested here and several pinned wheels (ctranslate2, onnxruntime) lag a
+# release behind. 3.12 is what the booth laptop runs.
+requires-python = ">=3.11,<3.13"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The booth laptop is a T14s Gen 1: 8GB, CPU-only. Nothing in this suite may hit the
+# network, download a model, or open a camera — the whole run should finish in about a
+# second so it is cheap enough to run before every commit.
+addopts = "-q --strict-markers"
+filterwarnings = ["error::DeprecationWarning:aniwe.*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+ignore = [
+    # Long string literals in prompt.py and personas.py are prose written to be read
+    # as prose. Wrapping them to satisfy a linter makes them harder to edit.
+    "E501",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests reach into _private helpers on purpose: they are the logic worth protecting.
+"tests/*" = ["E402"]
+# selfcheck.py puts the project root on sys.path before it can import `aniwe`, and
+# imports each subsystem under the printed section header that reports on it. Both
+# are the point of the script, not oversights.
+"tools/selfcheck.py" = ["E402"]

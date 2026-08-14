@@ -1,0 +1,29 @@
+# --- Secrets. Never commit these. ---
+.env
+API/
+.streamlit/secrets.toml
+
+# --- Local environment ---
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.test-*/
+.runtime*/
+.chrome-*/
+.edge-*/
+face-check.png
+face-preview*.png
+face-3d-preview.png
+
+# --- Local machine config, not project config ---
+.claude/settings.local.json
+.agents/
+
+# --- Runtime state: the persona anti-repeat rotation, per-booth ---
+.aniwe_state.json
+.aniwe_state.json.tmp
+
+# --- Test photos of real people. Keep faces out of a public repo. ---
+test images/
